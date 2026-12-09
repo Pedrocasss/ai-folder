@@ -97,7 +97,12 @@ func padraoConfig() -> Config {
 }
 
 func lerConfig() -> Config {
-    if let d = FileManager.default.contents(atPath: configPath), let c = try? JSONDecoder().decode(Config.self, from: d) { return c }
+    guard let d = FileManager.default.contents(atPath: configPath) else { return padraoConfig() }
+    if let c = try? JSONDecoder().decode(Config.self, from: d) { return c }
+    // não se lê (versão antiga ou ficheiro estragado): guarda uma cópia antes de recomeçar, para nunca se perder a configuração
+    let copia = configPath + ".ilegivel-" + String(Int(Date().timeIntervalSince1970))
+    try? FileManager.default.copyItem(atPath: configPath, toPath: copia)
+    NSLog("AI Folder: configuração ilegível guardada em %@", copia)
     return padraoConfig()
 }
 

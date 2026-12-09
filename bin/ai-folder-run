@@ -1,0 +1,65 @@
+#!/bin/sh
+# AI Folder — abre o agente de IA (Claude Code, Codex, Gemini CLI) com o perfil e o modelo da pasta atual.
+#   ai-folder-run <claude|codex|gemini> [args…]   → esse agente
+#   ai-folder-run --agente [args…]                → o agente definido para a pasta (é o que o atalho, ex. `ai`, chama)
+# Lê ~/.ai-folder/{profiles,folders,agents,defaults}, escritos pela app. Para passar ao lado: AI_FOLDER_OFF=1.
+DIR="$HOME/.ai-folder"
+here="$(pwd -P)"
+
+# o mais específico de um ficheiro «pasta|…» para a pasta atual (imprime a linha)
+mais_especifico() {  # $1 ficheiro, $2 filtro do 2.º campo (opcional)
+  [ -f "$1" ] || return 0
+  awk -F'|' -v aqui="$here/" -v f="$2" '
+    $1 != "" && index(aqui, $1 "/") == 1 && (f == "" || $2 == f) { if (length($1) > m) { m = length($1); l = $0 } }
+    END { if (m) print l }' "$1"
+}
+
+tool="$1"; shift
+if [ "$tool" = "--agente" ]; then
+  tool="$(mais_especifico "$DIR/agents" | cut -d'|' -f2)"
+  [ -z "$tool" ] && tool="$(grep '^agente|' "$DIR/defaults" 2>/dev/null | cut -d'|' -f2)"
+  [ -z "$tool" ] && tool=claude
+fi
+case "$tool" in claude|codex|gemini) ;; *) echo "AI Folder: agente desconhecido «$tool»" >&2; exit 2 ;; esac
+
+# binário verdadeiro: o primeiro do PATH fora de ~/.ai-folder/bin
+real=""; IFS_OLD="$IFS"; IFS=:
+for d in $PATH; do
+  [ "$d" = "$DIR/bin" ] && continue
+  if [ -x "$d/$tool" ]; then real="$d/$tool"; break; fi
+done
+IFS="$IFS_OLD"
+[ -z "$real" ] && [ "$tool" = claude ] && [ -x "$HOME/.local/bin/claude" ] && real="$HOME/.local/bin/claude"
+if [ -z "$real" ]; then echo "AI Folder: o $tool não está instalado (ou não está no PATH)." >&2; exit 127; fi
+[ -n "$AI_FOLDER_OFF" ] && exec "$real" "$@"
+
+# perfil: regra mais específica desta ferramenta, senão o perfil por omissão; modelo: regra mais específica não acima da do perfil
+pl="$(awk -F'|' -v aqui="$here/" -v f="$tool" '$1 != "" && $2 == f && $3 != "" && index(aqui, $1 "/") == 1 { if (length($1) > m) { m = length($1); l = $0 } } END { if (m) print l }' "$DIR/folders" 2>/dev/null)"
+ml="$(awk -F'|' -v aqui="$here/" -v f="$tool" '$1 != "" && $2 == f && $4 != "" && index(aqui, $1 "/") == 1 { if (length($1) > m) { m = length($1); l = $0 } } END { if (m) print l }' "$DIR/folders" 2>/dev/null)"
+prof="$(printf '%s' "$pl" | cut -d'|' -f3)"
+[ -z "$prof" ] && prof="$(grep "^$tool|" "$DIR/defaults" 2>/dev/null | head -n 1 | cut -d'|' -f2)"
+fmodel=""
+if [ -n "$ml" ]; then
+  mp="$(printf '%s' "$ml" | cut -d'|' -f1)"; pp="$(printf '%s' "$pl" | cut -d'|' -f1)"
+  [ ${#mp} -ge ${#pp} ] && fmodel="$(printf '%s' "$ml" | cut -d'|' -f4)"
+fi
+line="$(grep "^$prof|$tool|" "$DIR/profiles" 2>/dev/null | head -n 1)"
+[ -z "$line" ] && exec "$real" "$@"
+cfg="$(printf '%s' "$line" | cut -d'|' -f3)"
+model="${fmodel:-$(printf '%s' "$line" | cut -d'|' -f4)}"
+export AI_FOLDER_PROFILE="$prof"
+
+case "$tool" in
+  claude)
+    [ -z "$CLAUDE_CONFIG_DIR" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME/.claude" ] && export CLAUDE_CONFIG_DIR="$cfg"
+    [ -n "$model" ] && [ -z "$ANTHROPIC_MODEL" ] && export ANTHROPIC_MODEL="$model" ;;
+  codex)
+    [ -z "$CODEX_HOME" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME/.codex" ] && export CODEX_HOME="$cfg"
+    if [ -n "$model" ]; then
+      case " $* " in *" -m "*|*" --model"*|*"model="*) ;; *) set -- -c "model=\"$model\"" "$@" ;; esac
+    fi ;;
+  gemini)
+    [ -z "$GEMINI_CLI_HOME" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME" ] && export GEMINI_CLI_HOME="$cfg"
+    [ -n "$model" ] && [ -z "$GEMINI_MODEL" ] && export GEMINI_MODEL="$model" ;;
+esac
+exec "$real" "$@"

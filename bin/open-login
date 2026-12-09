@@ -1,0 +1,15 @@
+#!/bin/sh
+# Usado como BROWSER pelo Claude Code no login / Used as BROWSER by Claude Code during login.
+# AI_FOLDER_BROWSER: "copiar" (copia o link / copies the link) ou o nome de uma app / or an app name ("Safari", "Google Chrome", "Firefox"…).
+url="$1"
+case "$(defaults read -g AppleLocale 2>/dev/null)" in
+  pt*) titulo="Link de login copiado"; texto="Cola-o no navegador deste perfil."; aviso="Link de login copiado para a área de transferência." ;;
+  *)   titulo="Login link copied"; texto="Paste it in the browser for this profile."; aviso="Login link copied to the clipboard." ;;
+esac
+case "${AI_FOLDER_BROWSER:-copiar}" in
+  copiar|copy)
+    printf '%s' "$url" | pbcopy
+    osascript -e "display notification \"$texto\" with title \"AI Folder\" subtitle \"$titulo\"" >/dev/null 2>&1
+    echo "$aviso" >&2 ;;
+  *) open -a "$AI_FOLDER_BROWSER" "$url" ;;
+esac

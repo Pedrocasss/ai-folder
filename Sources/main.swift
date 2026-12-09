@@ -364,19 +364,95 @@ struct Cartao<C: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.08)))
     }
 }
+// MARK: - Sistema de design (tamanhos, raios e estilos iguais em toda a app)
+
+enum DS {
+    static let raio: CGFloat = 9
+    static let alturaBotao: CGFloat = 34
+    static let alturaBotaoPequeno: CGFloat = 26
+    static let alturaOpcao: CGFloat = 50
+    static let espaco: CGFloat = 8
+}
+
+/// Botões: primário (cor do perfil/agente), secundário, perigo. Mesma altura, mesmo raio, mesmo tipo de letra.
+struct EstiloBotao: ButtonStyle {
+    enum Tipo { case primario(Color), secundario, perigo }
+    var tipo: Tipo = .secundario
+    var pequeno = false
+    func makeBody(configuration: Configuration) -> some View { CorpoBotao(configuration: configuration, tipo: tipo, pequeno: pequeno) }
+}
+private struct CorpoBotao: View {
+    let configuration: ButtonStyleConfiguration; let tipo: EstiloBotao.Tipo; let pequeno: Bool
+    @Environment(\.isEnabled) private var ativo
+    @State private var por = false
+    var body: some View {
+        let (fundo, texto, borda): (Color, Color, Color) = {
+            switch tipo {
+            case .primario(let c): return (c.opacity(por ? 0.88 : 1), .white, .clear)
+            case .secundario: return (Color.primary.opacity(por ? 0.10 : 0.06), .primary, Color.primary.opacity(0.08))
+            case .perigo: return (Color.red.opacity(por ? 0.16 : 0.10), .red, Color.red.opacity(0.25))
+            }
+        }()
+        configuration.label
+            .font(pequeno ? .caption.weight(.semibold) : .callout.weight(.semibold))
+            .labelStyle(.titleAndIcon).lineLimit(1)
+            .padding(.horizontal, pequeno ? 10 : 14)
+            .frame(height: pequeno ? DS.alturaBotaoPequeno : DS.alturaBotao)
+            .foregroundStyle(texto)
+            .background(RoundedRectangle(cornerRadius: pequeno ? 7 : DS.raio).fill(fundo))
+            .overlay(RoundedRectangle(cornerRadius: pequeno ? 7 : DS.raio).strokeBorder(borda))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(ativo ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: DS.raio))
+            .onHover { por = $0 }
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Campos de texto com a mesma altura e raio dos botões.
+struct Campo: ViewModifier {
+    func body(content: Content) -> some View {
+        content.textFieldStyle(.plain)
+            .padding(.horizontal, 10).frame(height: DS.alturaBotao)
+            .background(RoundedRectangle(cornerRadius: DS.raio).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: DS.raio).strokeBorder(Color.primary.opacity(0.14)))
+    }
+}
+extension View { func campo() -> some View { modifier(Campo()) } }
+
+/// Opção de um grupo (como um controlo segmentado grande): todas com a mesma largura e altura, com ou sem subtítulo.
 struct Ficha: View {
     let titulo: String; var subtitulo: String? = nil; let marcado: Bool; var desativado = false; let acao: () -> Void
+    @State private var por = false
     var body: some View {
         Button(action: acao) {
-            VStack(spacing: 2) {
-                Text(titulo).font(.callout.weight(.semibold)).lineLimit(1)
-                if let s = subtitulo { Text(s).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            HStack(spacing: 8) {
+                Image(systemName: marcado ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(marcado ? Color.accentColor : Color.secondary.opacity(0.45))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titulo).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                    if let sub = subtitulo { Text(sub).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
+                }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 6)
-            .background(RoundedRectangle(cornerRadius: 9).fill(marcado ? Color.accentColor.opacity(0.12) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(marcado ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1)))
-            .contentShape(Rectangle()).opacity(desativado ? 0.45 : 1)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: DS.alturaOpcao, maxHeight: DS.alturaOpcao)
+            .background(RoundedRectangle(cornerRadius: DS.raio).fill(marcado ? Color.accentColor.opacity(0.12) : Color.primary.opacity(por ? 0.06 : 0.025)))
+            .overlay(RoundedRectangle(cornerRadius: DS.raio).strokeBorder(marcado ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.10), lineWidth: marcado ? 1.5 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: DS.raio))
+            .opacity(desativado ? 0.45 : 1)
+            .onHover { por = $0 }
         }.buttonStyle(.plain).disabled(desativado)
+    }
+}
+
+/// Grupo de opções: grelha com colunas iguais (passa à linha seguinte quando não cabem).
+struct GrupoOpcoes<C: View>: View {
+    var minimo: CGFloat = 140
+    @ViewBuilder var conteudo: C
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimo), spacing: DS.espaco)], spacing: DS.espaco) { conteudo }
     }
 }
 
@@ -390,15 +466,15 @@ struct EscolhaModelo: View {
     var body: some View {
         let ag = agente(agenteId)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            GrupoOpcoes(minimo: 120) {
                 if let h = herdado { Ficha(titulo: t("Herdar"), subtitulo: h, marcado: atual.isEmpty) { definir("") } }
                 else { Ficha(titulo: t("Por omissão"), subtitulo: ag.nome, marcado: atual.isEmpty) { definir("") } }
                 ForEach(ag.modelos, id: \.self) { m in Ficha(titulo: nomeModelo(m), marcado: atual == m) { definir(m) } }
             }
             HStack {
                 TextField("\(t("Outro modelo")) (\(t("ex.:")) \(ag.exemploModelo))", text: $outro)
-                    .textFieldStyle(.roundedBorder).onSubmit { if !outro.isEmpty { definir(outro); outro = "" } }
-                Button(t("Usar")) { definir(outro); outro = "" }.disabled(outro.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .campo().onSubmit { if !outro.isEmpty { definir(outro); outro = "" } }
+                Button(t("Usar")) { definir(outro); outro = "" }.buttonStyle(EstiloBotao()).disabled(outro.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if !atual.isEmpty && !ag.modelos.contains(atual) {
                 Label("\(t("Em uso")): \(atual)", systemImage: "cpu").font(.caption).foregroundStyle(.secondary)
@@ -566,15 +642,15 @@ struct DetalhePasta: View {
                 HStack(spacing: 10) {
                     Button { loja.abrir(nil, em: pasta) } label: {
                         Label("\(t("Abrir")) \(agente(ag.agente).nome)", systemImage: "terminal.fill").padding(.horizontal, 4)
-                    }.buttonStyle(.borderedProminent).tint(cor).controlSize(.large).disabled(loja.instalados[ag.agente] != true)
+                    }.buttonStyle(EstiloBotao(tipo: .primario(cor))).disabled(loja.instalados[ag.agente] != true)
                     Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: pasta)]) } label: { Label(t("Mostrar no Finder"), systemImage: "folder") }
-                        .controlSize(.large)
+                        .buttonStyle(EstiloBotao())
                     Spacer()
                     Text("`\(loja.config.atalho)`").font(.callout.monospaced()).foregroundStyle(.secondary).help(t("O atalho no terminal abre este agente"))
                 }
 
                 Cartao(titulo: t("Agente"), subtitulo: "\(t("O que abre com")) «\(loja.config.atalho)» \(t("nesta pasta e nas subpastas."))") {
-                    HStack(spacing: 8) {
+                    GrupoOpcoes {
                         Ficha(titulo: t("Herdar"), subtitulo: agente(agMae.agente).nome, marcado: loja.agenteProprio(pasta) == nil) { loja.definirAgente(pasta, nil) }
                         ForEach(agentes) { a in
                             Ficha(titulo: a.nome, subtitulo: loja.instalados[a.id] == true ? nil : t("não instalado"), marcado: loja.agenteProprio(pasta) == a.id) { loja.definirAgente(pasta, a.id) }
@@ -629,7 +705,7 @@ struct CartaoAgentePasta: View {
                 Etiqueta(texto: nomeModelo(e.modelo), cor: .secondary, suave: true)
             }
             Text(t("Conta")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
+            GrupoOpcoes {
                 Ficha(titulo: t("Herdar"), subtitulo: mae.perfil?.nome, marcado: (r?.perfil ?? "").isEmpty) { loja.definirRegra(pasta, agenteId, perfil: "") }
                 ForEach(perfisA) { p in
                     Ficha(titulo: p.nome, subtitulo: loja.sessoes[p.id]?.ligada == true ? nil : t("sem sessão"), marcado: r?.perfil == p.id) { loja.definirRegra(pasta, agenteId, perfil: p.id) }
@@ -639,7 +715,7 @@ struct CartaoAgentePasta: View {
             let herdado = (r?.perfil ?? "").isEmpty ? mae.modelo : (e.perfil?.modelo ?? "")
             EscolhaModelo(agenteId: agenteId, atual: r?.modelo ?? "", herdado: nomeModelo(herdado)) { m in loja.definirRegra(pasta, agenteId, modelo: m) }
             Button { loja.abrir(agenteId, em: pasta) } label: { Label("\(t("Abrir")) \(a.nome) \(t("aqui"))", systemImage: "terminal") }
-                .controlSize(.small).disabled(loja.instalados[agenteId] != true)
+                .buttonStyle(EstiloBotao(pequeno: true)).disabled(loja.instalados[agenteId] != true)
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor)))
@@ -680,12 +756,12 @@ struct DetalhePerfil: View {
                         }.buttonStyle(.plain)
                     }
                     Spacer()
-                    Button(t("Guardar nome")) { loja.alterarPerfil(perfil) }.controlSize(.small)
+                    Button(t("Guardar nome")) { loja.alterarPerfil(perfil) }.buttonStyle(EstiloBotao(pequeno: true))
                 }
 
                 if !instalado {
                     Cartao(titulo: "\(a.nome) \(t("não está instalado"))", subtitulo: t("Instala-o e volta aqui; o perfil fica pronto.")) {
-                        Button { NSWorkspace.shared.open(URL(string: a.instalar)!) } label: { Label(t("Como instalar"), systemImage: "arrow.down.circle") }
+                        Button { NSWorkspace.shared.open(URL(string: a.instalar)!) } label: { Label(t("Como instalar"), systemImage: "arrow.down.circle") }.buttonStyle(EstiloBotao())
                     }
                 }
 
@@ -693,12 +769,15 @@ struct DetalhePerfil: View {
                     HStack(spacing: 10) {
                         Button { loja.alterarPerfil(perfil); loja.login(perfil) } label: {
                             Label(s?.ligada == true ? t("Trocar de conta") : t("Iniciar sessão"), systemImage: "person.crop.circle.badge.checkmark")
-                        }.buttonStyle(.borderedProminent).tint(cor).controlSize(.large).disabled(!instalado)
-                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: perfil.pastaConfig)) } label: { Label(t("Pasta de configuração"), systemImage: "gearshape") }.controlSize(.large)
+                        }.buttonStyle(EstiloBotao(tipo: .primario(cor))).disabled(!instalado)
+                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: perfil.pastaConfig)) } label: { Label(t("Pasta de configuração"), systemImage: "gearshape") }.buttonStyle(EstiloBotao())
                     }
-                    Picker(t("Abrir o link de login em"), selection: Binding(get: { perfil.navegador }, set: { perfil.navegador = $0; loja.alterarPerfil(perfil) })) {
-                        ForEach(navegadores, id: \.id) { n in Text(t(n.nome)).tag(n.id) }
-                    }.pickerStyle(.segmented)
+                    Text(t("Abrir o link de login em")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    GrupoOpcoes(minimo: 120) {
+                        ForEach(navegadores, id: \.id) { n in
+                            Ficha(titulo: t(n.nome), marcado: perfil.navegador == n.id) { perfil.navegador = n.id; loja.alterarPerfil(perfil) }
+                        }
+                    }
                     Text(t("Um navegador diferente por perfil evita entrar com a conta errada. «Copiar o link» não abre nada: colas onde quiseres."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -711,7 +790,7 @@ struct DetalhePerfil: View {
                     if ePadrao {
                         Label("\(t("É o perfil por omissão do")) \(a.nome).", systemImage: "star.fill").font(.callout).foregroundStyle(.secondary)
                     } else {
-                        Button("\(t("Tornar perfil por omissão do")) \(a.nome)") { loja.config.padroes[a.id] = perfil.id; loja.gravar() }.controlSize(.small)
+                        Button("\(t("Tornar perfil por omissão do")) \(a.nome)") { loja.config.padroes[a.id] = perfil.id; loja.gravar() }.buttonStyle(EstiloBotao(pequeno: true))
                     }
                     if pastas.isEmpty && !ePadrao { Text(t("Nenhuma pasta escolhida. Escolhe uma pasta à esquerda e marca este perfil.")).foregroundStyle(.secondary) }
                     ForEach(pastas, id: \.pasta) { p in
@@ -732,7 +811,7 @@ struct DetalhePerfil: View {
 
                 HStack {
                     Spacer()
-                    Button(role: .destructive) { confirmarApagar = true } label: { Label(t("Apagar perfil"), systemImage: "trash") }
+                    Button(role: .destructive) { confirmarApagar = true } label: { Label(t("Apagar perfil"), systemImage: "trash") }.buttonStyle(EstiloBotao(tipo: .perigo))
                 }
                 .confirmationDialog("\(t("Apagar o perfil")) «\(perfil.nome)»?", isPresented: $confirmarApagar) {
                     Button(t("Apagar"), role: .destructive) { loja.apagarPerfil(perfil.id); sel = nil }
@@ -753,12 +832,12 @@ struct Definicoes: View {
                 Text(t("Definições")).font(.largeTitle.weight(.semibold))
                 Cartao(titulo: t("Atalho no terminal"), subtitulo: t("Um comando curto que abre o agente definido para a pasta onde estás.")) {
                     HStack {
-                        TextField("ai", text: $atalho).textFieldStyle(.roundedBorder).font(.body.monospaced()).frame(maxWidth: 200)
+                        TextField("ai", text: $atalho).font(.body.monospaced()).campo().frame(maxWidth: 220)
                             .onAppear { atalho = loja.config.atalho }
                         Button(t("Guardar")) {
                             let antigo = loja.config.atalho
                             loja.config.atalho = atalho; loja.gravar(atalhoAntigo: antigo)
-                        }.disabled(!atalhoValido(atalho) || atalho == loja.config.atalho)
+                        }.buttonStyle(EstiloBotao(tipo: .primario(.accentColor))).disabled(!atalhoValido(atalho) || atalho == loja.config.atalho)
                     }
                     if !atalho.isEmpty && !atalhoValido(atalho) {
                         Label(t("Só letras minúsculas, números e hífen (até 20), e não pode ser o nome de um agente."), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
@@ -768,7 +847,7 @@ struct Definicoes: View {
                     Text("\(t("Exemplo:")) cd ~/projeto && \(loja.config.atalho)").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 Cartao(titulo: t("Agente por omissão"), subtitulo: t("O que o atalho abre nas pastas sem agente definido.")) {
-                    HStack(spacing: 8) {
+                    GrupoOpcoes {
                         ForEach(agentes) { a in
                             Ficha(titulo: a.nome, subtitulo: loja.instalados[a.id] == true ? nil : t("não instalado"), marcado: loja.config.agentePadrao == a.id) {
                                 loja.config.agentePadrao = a.id; loja.gravar()
@@ -786,7 +865,7 @@ struct Definicoes: View {
                             }
                             Spacer()
                             if loja.instalados[a.id] != true {
-                                Button(t("Como instalar")) { NSWorkspace.shared.open(URL(string: a.instalar)!) }.controlSize(.small)
+                                Button(t("Como instalar")) { NSWorkspace.shared.open(URL(string: a.instalar)!) }.buttonStyle(EstiloBotao(pequeno: true))
                             } else if let p = loja.padrao(a.id) {
                                 Etiqueta(texto: p.nome, cor: Color(hex: p.cor))
                             }
@@ -821,7 +900,7 @@ struct PainelMenu: View {
                             EstadoPerfil(perfil: p)
                         }
                         Spacer()
-                        if loja.instalados[p.agente] == true && loja.sessoes[p.id]?.ligada != true { Button(t("Entrar")) { loja.login(p) }.controlSize(.small) }
+                        if loja.instalados[p.agente] == true && loja.sessoes[p.id]?.ligada != true { Button(t("Entrar")) { loja.login(p) }.buttonStyle(EstiloBotao(tipo: .primario(Color(hex: p.cor)), pequeno: true)) }
                     }
                 }
             }
@@ -845,10 +924,10 @@ struct PainelMenu: View {
             }
             Divider()
             HStack {
-                Button { abrirJanela(id: "principal"); NSApp.activate(ignoringOtherApps: true) } label: { Label(t("Abrir AI Folder"), systemImage: "macwindow") }
+                Button { abrirJanela(id: "principal"); NSApp.activate(ignoringOtherApps: true) } label: { Label(t("Abrir AI Folder"), systemImage: "macwindow") }.buttonStyle(EstiloBotao(pequeno: true))
                 Spacer()
-                Button(t("Sair")) { NSApp.terminate(nil) }
-            }.controlSize(.small)
+                Button(t("Sair")) { NSApp.terminate(nil) }.buttonStyle(EstiloBotao(pequeno: true))
+            }
         }
         .padding(14).frame(width: 360)
         .onAppear { loja.atualizar() }

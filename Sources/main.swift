@@ -37,15 +37,17 @@ struct Agente: Identifiable, Codable, Hashable {
     var notaLogin: String            // quando não há comando de login
     var instalar: String             // onde se instala
     var proprio: Bool                // acrescentado pelo utilizador
+    var continuar: [String] = []     // argumentos que retomam a última conversa desta pasta ([] = o agente não deixa)
 
     var umaConta: Bool { variavelConta.isEmpty }
 
     init(id: String, nome: String, simbolo: String, cor: String, variavelConta: String, pastaPrincipal: String, partilhar: [String],
          modoModelo: String, chaveModelo: String, valorModelo: String, modelos: [String], exemploModelo: String,
-         login: String, notaLogin: String, instalar: String, proprio: Bool) {
+         login: String, notaLogin: String, instalar: String, proprio: Bool, continuar: [String] = []) {
         self.id = id; self.nome = nome; self.simbolo = simbolo; self.cor = cor; self.variavelConta = variavelConta; self.pastaPrincipal = pastaPrincipal
         self.partilhar = partilhar; self.modoModelo = modoModelo; self.chaveModelo = chaveModelo; self.valorModelo = valorModelo; self.modelos = modelos
         self.exemploModelo = exemploModelo; self.login = login; self.notaLogin = notaLogin; self.instalar = instalar; self.proprio = proprio
+        self.continuar = continuar
     }
     /// Tolerante: um campo que falte (config de outra versão) fica com o valor por omissão, em vez de a config inteira deixar de se ler.
     init(from d: Decoder) throws {
@@ -57,6 +59,7 @@ struct Agente: Identifiable, Codable, Hashable {
         modoModelo = s(.modoModelo); chaveModelo = s(.chaveModelo); valorModelo = s(.valorModelo, "%s")
         modelos = ((try? c.decodeIfPresent([String].self, forKey: .modelos)) ?? nil) ?? []
         exemploModelo = s(.exemploModelo); login = s(.login); notaLogin = s(.notaLogin); instalar = s(.instalar)
+        continuar = ((try? c.decodeIfPresent([String].self, forKey: .continuar)) ?? nil) ?? []
         proprio = true   // o que vem da configuração é sempre do utilizador
     }
     var escolheModelo: Bool { !modoModelo.isEmpty && !chaveModelo.isEmpty }
@@ -67,19 +70,19 @@ let agentesBase: [Agente] = [
           partilhar: ["CLAUDE.md", "settings.json", "skills", "plugins", "agents", "commands", "output-styles"],
           modoModelo: "env", chaveModelo: "ANTHROPIC_MODEL", valorModelo: "%s",
           modelos: ["opus", "sonnet", "haiku"], exemploModelo: "claude-opus-4-1", login: "auth logout >/dev/null 2>&1; %@ auth login", notaLogin: "",
-          instalar: "https://docs.claude.com/en/docs/claude-code", proprio: false),
+          instalar: "https://docs.claude.com/en/docs/claude-code", proprio: false, continuar: ["--continue"]),
     .init(id: "codex", nome: "Codex", simbolo: "chevron.left.forwardslash.chevron.right", cor: "#10A37F", variavelConta: "CODEX_HOME", pastaPrincipal: home + "/.codex",
           partilhar: ["config.toml", "AGENTS.md", "prompts"], modoModelo: "flag", chaveModelo: "-c", valorModelo: "model=\"%s\"",
           modelos: [], exemploModelo: "gpt-5.5", login: "logout >/dev/null 2>&1; %@ login", notaLogin: "",
-          instalar: "https://developers.openai.com/codex/cli", proprio: false),
+          instalar: "https://developers.openai.com/codex/cli", proprio: false, continuar: ["resume", "--last"]),
     .init(id: "gemini", nome: "Gemini CLI", simbolo: "sparkle", cor: "#4285F4", variavelConta: "GEMINI_CLI_HOME", pastaPrincipal: home,
           partilhar: [".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/extensions"], modoModelo: "env", chaveModelo: "GEMINI_MODEL", valorModelo: "%s",
           modelos: [], exemploModelo: "gemini-2.5-pro", login: "", notaLogin: "No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth.",
-          instalar: "https://geminicli.com", proprio: false),
+          instalar: "https://geminicli.com", proprio: false, continuar: ["--resume", "latest"]),
     .init(id: "grok", nome: "Grok Build", simbolo: "bolt.fill", cor: "#6B7280", variavelConta: "GROK_HOME", pastaPrincipal: home + "/.grok",
           partilhar: ["config.toml"], modoModelo: "env", chaveModelo: "GROK_DEFAULT_MODEL", valorModelo: "%s",
           modelos: [], exemploModelo: "grok-build", login: "login", notaLogin: "",
-          instalar: "https://docs.x.ai/build/overview", proprio: false),
+          instalar: "https://docs.x.ai/build/overview", proprio: false, continuar: ["--continue"]),
     .init(id: "muse", nome: "Muse Code", simbolo: "wand.and.stars", cor: "#0866FF", variavelConta: "", pastaPrincipal: "",
           partilhar: [], modoModelo: "flag", chaveModelo: "--model", valorModelo: "%s",
           modelos: ["muse-spark-1.3", "muse-spark-1.2", "muse-ember-1.1"], exemploModelo: "muse-spark-1.3", login: "",
@@ -332,6 +335,7 @@ final class Loja: ObservableObject {
 
     /// Sessões do telemóvel (sempre) e estado do Collie e do Tailscale (de 20 em 20 s, ou já, se `forcar`).
     func atualizarRemoto(forcar: Bool = false) {
+        if modoFotos { return }   // as imagens usam um estado inventado: nada desta máquina
         let completo = forcar || Date().timeIntervalSince(ultimoRemoto) > 20
         if completo { ultimoRemoto = Date() }
         let anterior = remoto
@@ -373,15 +377,17 @@ final class Loja: ObservableObject {
         remotas.first { $0.pasta == pasta && (agente == nil || $0.agente == agente) }
     }
     /// Abre o agente (ou o da pasta) numa sessão tmux em segundo plano, com o perfil e o modelo da pasta: o painel do telemóvel mostra-a.
-    func abrirNoTelemovel(_ a: String?, em pasta: String) {
+    /// `continuar`: retoma a última conversa do agente nesta pasta (com a conta da pasta), em vez de começar uma nova.
+    func abrirNoTelemovel(_ a: String?, em pasta: String, continuar: Bool = false) {
         let ag = a ?? agenteEfetivo(pasta).agente
+        let extra = continuar ? agente(ag).continuar.map(aspas).joined(separator: " ") : ""
         let nome = nomeSessao(pasta, ag)
         filaRemoto.async {
             guard let tmux = binario("tmux") else { return }
             guard correr(tmux, tmuxSocket + ["has-session", "-t", "=" + nome]).0 != 0 else { return }
             // shell interativa de login (o mesmo PATH que no Terminal); o `cd` garante a pasta certa mesmo que o tmux
             // leia o -c como formato (um «#» no nome); quando o agente sai, a sessão fecha
-            let cmd = "cd -- \(aspas(pasta)) || exit 1; exec \(aspas(base + "/bin/ai-folder-run")) \(aspas(ag))"
+            let cmd = "cd -- \(aspas(pasta)) || exit 1; exec \(aspas(base + "/bin/ai-folder-run")) \(aspas(ag)) \(extra)"
             // uma só chamada: criar e marcar não se podem separar (a marca nunca vai parar a outra sessão)
             _ = correr(tmux, tmuxSocket + ["new-session", "-d", "-s", nome, "-c", pasta.replacingOccurrences(of: "#", with: "##"), "/bin/zsh", "-ilc", cmd,
                                            ";", "set-option", "-t", "=" + nome + ":", "@aifolder_pasta", pasta,
@@ -903,7 +909,7 @@ struct DetalhePasta: View {
                     }.buttonStyle(EstiloBotao(tipo: .primario(cor))).disabled(loja.instalados[ag.agente] != true)
                     Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: pasta)]) } label: { Label(t("Mostrar no Finder"), systemImage: "folder") }
                         .buttonStyle(EstiloBotao())
-                    BotaoTelemovel(pasta: pasta, agenteId: ag.agente, pequeno: false)
+                    BotaoTelemovel(pasta: pasta, agenteId: ag.agente, pequeno: false, soNovo: true)
                     Spacer()
                     Text("`\(loja.config.atalho)`").font(.callout.monospaced()).foregroundStyle(.secondary).help(t("O atalho no terminal abre este agente"))
                 }
@@ -949,15 +955,21 @@ struct DetalhePasta: View {
 struct BotaoTelemovel: View {
     @EnvironmentObject var loja: Loja
     let pasta: String; let agenteId: String; let pequeno: Bool
+    var soNovo = false
     var body: some View {
         if let s = loja.remota(pasta, agenteId) {
             Button { loja.pararNoTelemovel(s) } label: { Label(t("Parar no telemóvel"), systemImage: "iphone.slash") }
                 .buttonStyle(EstiloBotao(tipo: .perigo, pequeno: pequeno)).help(t("Fecha a sessão que o telemóvel está a ver."))
         } else {
+            let pronto = loja.remoto.tmux != nil && loja.instalados[agenteId] == true
             Button { loja.abrirNoTelemovel(agenteId, em: pasta) } label: { Label(t("No telemóvel"), systemImage: "iphone") }
-                .buttonStyle(EstiloBotao(pequeno: pequeno))
-                .disabled(loja.remoto.tmux == nil || loja.instalados[agenteId] != true)
-                .help(loja.remoto.tmux == nil ? t("Falta o tmux (brew install tmux).") : t("Abre o agente numa sessão em segundo plano que o painel do telemóvel mostra."))
+                .buttonStyle(EstiloBotao(pequeno: pequeno)).disabled(!pronto)
+                .help(loja.remoto.tmux == nil ? t("Falta o tmux (brew install tmux).") : t("Abre o agente numa sessão nova, em segundo plano, que o painel do telemóvel mostra."))
+            if !soNovo && !agente(agenteId).continuar.isEmpty {
+                Button { loja.abrirNoTelemovel(agenteId, em: pasta, continuar: true) } label: { Label(t("Continuar no telemóvel"), systemImage: "arrow.uturn.forward") }
+                    .buttonStyle(EstiloBotao(pequeno: pequeno)).disabled(!pronto)
+                    .help(t("Retoma a última conversa deste agente nesta pasta, com a mesma conta. Fecha-a primeiro no Mac, para não ficarem duas sessões na mesma conversa."))
+            }
         }
     }
 }
@@ -1219,6 +1231,7 @@ struct FormAgente: View {
     let antigo: String?
     @State private var pasta = ""
     @State private var modelos = ""
+    @State private var continuar = ""
     @State private var erro: String?
 
     var body: some View {
@@ -1245,6 +1258,7 @@ struct FormAgente: View {
                     Text(t("Instalação e sessão")).font(.headline)
                     linha(t("Página de instalação (opcional)"), "https://…", $agente.instalar, mono: true)
                     linha(t("Argumentos de login (opcional)"), "auth login", $agente.login, mono: true, ajuda: t("O que vem depois do comando para iniciar sessão. Vazio: o agente abre e a sessão inicia-se lá dentro."))
+                    linha(t("Argumentos para continuar a última conversa (opcional)"), "--continue", $continuar, mono: true, ajuda: t("Com isto, aparece «Continuar no telemóvel» para este agente."))
                 }.padding(.leading, 2).padding(.trailing, 18)
             }
             if let e = erro { Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
@@ -1258,6 +1272,7 @@ struct FormAgente: View {
         .onAppear {
             pasta = agente.pastaPrincipal.isEmpty ? "" : caminhoBonito(agente.pastaPrincipal)
             modelos = agente.modelos.joined(separator: ", ")
+            continuar = agente.continuar.joined(separator: " ")
         }
     }
 
@@ -1279,6 +1294,7 @@ struct FormAgente: View {
         a.pastaPrincipal = p.isEmpty ? "" : (p.hasPrefix("~") ? home + p.dropFirst() : p)
         a.modelos = a.modoModelo.isEmpty ? [] : modelos.split(separator: ",").map { limpar(String($0)) }.filter { !$0.isEmpty }
         a.exemploModelo = a.modelos.first ?? "model-id"
+        a.continuar = continuar.split(separator: " ").map { limpar(String($0)) }.filter { !$0.isEmpty }
         if let e = loja.guardarAgente(a, antigo: antigo) { erro = e } else { fechar() }
     }
 }
@@ -1370,15 +1386,17 @@ func gerarFotos(_ pasta: String) {
     NSApp.windows.forEach { $0.orderOut(nil) }
     try? FileManager.default.createDirectory(atPath: pasta, withIntermediateDirectories: true)
     let loja = Loja()
+    loja.remoto = EstadoRemoto(tmux: "/opt/homebrew/bin/tmux", collie: home + "/.local/bin/collie", collieAtivo: true, url: "https://mac.example.ts.net")
+    loja.remotas = [SessaoRemota(id: "ai-api-claude", pasta: loja.config.agentesPasta.map(\.pasta).sorted().first ?? home, agente: "claude")]
     let escuro = ProcessInfo.processInfo.environment["AI_FOLDER_CLARO"] == nil
     let fundo = Color(nsColor: .windowBackgroundColor)
     let primeiraPasta = loja.config.agentesPasta.map(\.pasta).sorted().first ?? loja.config.raizes.first ?? home
     let fotos: [(String, CGSize, AnyView)] = [
         // só o painel da direita: a barra lateral é translúcida e o macOS não a desenha fora do ecrã
         ("pasta", CGSize(width: 820, height: 672), AnyView(DetalhePasta(pasta: primeiraPasta, sel: .constant(nil)).environmentObject(loja).background(fundo))),
-        ("definicoes", CGSize(width: 820, height: 800), AnyView(Definicoes().environmentObject(loja).background(fundo))),
+        ("definicoes", CGSize(width: 820, height: 1035), AnyView(Definicoes().environmentObject(loja).background(fundo))),
         ("agente", CGSize(width: 520, height: 640), AnyView(FormAgente(agente: novoAgente(), antigo: nil).environmentObject(loja).background(fundo))),
-        ("menu", CGSize(width: 360, height: 420), AnyView(PainelMenu().environmentObject(loja).background(fundo).fixedSize(horizontal: false, vertical: true))),
+        ("menu", CGSize(width: 360, height: 500), AnyView(PainelMenu().environmentObject(loja).background(fundo).fixedSize(horizontal: false, vertical: true))),
     ]
     var janelas: [NSWindow] = []
     for (_, tamanho, vista) in fotos {
@@ -1409,7 +1427,8 @@ final class Delegado: NSObject, NSApplicationDelegate {
         if homeTeste != nil, let pasta = ProcessInfo.processInfo.environment["AI_FOLDER_TESTE_TELEMOVEL"] {
             NSApp.windows.forEach { $0.orderOut(nil) }
             let loja = Loja()
-            loja.abrirNoTelemovel(nil, em: pasta)
+            loja.abrirNoTelemovel(ProcessInfo.processInfo.environment["AI_FOLDER_TESTE_AGENTE"], em: pasta,
+                                  continuar: ProcessInfo.processInfo.environment["AI_FOLDER_TESTE_CONTINUAR"] != nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 print("remotas:", loja.remotas.map { "\($0.id)|\($0.pasta)|\($0.agente)" })
                 if ProcessInfo.processInfo.environment["AI_FOLDER_TESTE_PARAR"] != nil { for s in loja.remotas { loja.pararNoTelemovel(s) } }
@@ -1469,10 +1488,12 @@ let traducoes: [String: String] = [
     "Exemplo:": "Example:", "projeto": "project",
     "No telemóvel": "On phone", "Parar no telemóvel": "Stop on phone", "Fecha a sessão que o telemóvel está a ver.": "Closes the session the phone is viewing.",
     "Falta o tmux (brew install tmux).": "tmux is missing (brew install tmux).",
-    "Abre o agente numa sessão em segundo plano que o painel do telemóvel mostra.": "Opens the agent in a background session that the phone dashboard shows.",
     "Telemóvel": "Phone", "Vê e comanda no telemóvel as sessões abertas com «No telemóvel», de todas as contas. O AI Folder abre-as no tmux; um painel como o Collie mostra-as, pela tua rede privada Tailscale.": "See and drive on your phone the sessions opened with “On phone”, from every account. AI Folder opens them in tmux; a dashboard such as Collie shows them over your private Tailscale network.",
     "a correr": "running", "instalado, parado (collie start)": "installed, stopped (collie start)", "ver o guia": "see the guide",
-    "instala e liga o Tailscale": "install and connect Tailscale", "Abrir o painel": "Open dashboard", "Guia": "Guide", "sessões no telemóvel": "sessions on phone", "sessão no telemóvel": "session on phone", "Agente por omissão": "Default agent", "O que o atalho abre nas pastas sem agente definido.": "What the shortcut opens in folders without an agent.",
+    "instala e liga o Tailscale": "install and connect Tailscale", "Abrir o painel": "Open dashboard", "Guia": "Guide", "sessões no telemóvel": "sessions on phone", "sessão no telemóvel": "session on phone", "Continuar no telemóvel": "Continue on phone",
+    "Abre o agente numa sessão nova, em segundo plano, que o painel do telemóvel mostra.": "Opens the agent in a new background session that the phone dashboard shows.",
+    "Retoma a última conversa deste agente nesta pasta, com a mesma conta. Fecha-a primeiro no Mac, para não ficarem duas sessões na mesma conversa.": "Resumes this agent's last conversation in this folder, with the same account. Close it on the Mac first, so two sessions don't write to the same conversation.",
+    "Argumentos para continuar a última conversa (opcional)": "Arguments to continue the last conversation (optional)", "Com isto, aparece «Continuar no telemóvel» para este agente.": "With this, “Continue on phone” shows up for this agent.", "Agente por omissão": "Default agent", "O que o atalho abre nas pastas sem agente definido.": "What the shortcut opens in folders without an agent.",
     "Agentes": "Agents", "Cada agente usa os seus próprios modelos e contas.": "Each agent uses its own models and accounts.", "Pastas": "Folders", "Entrar": "Sign in",
     "em": "in", "Abrir AI Folder": "Open AI Folder", "Sair": "Quit",
     "No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth.": "In Gemini CLI you sign in when it opens; use /auth to switch accounts.",

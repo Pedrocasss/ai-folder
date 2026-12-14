@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compila e instala o AI Folder (janela + barra de menu), o ícone, os porteiros (claude, codex, gemini e o atalho) e o arranque automático.
+# Compila e instala o AI Folder (janela + barra de menu), o ícone, os porteiros (um por agente e o atalho) e o arranque automático.
 set -e
 cd "$(dirname "$0")"
 APP="$HOME/Applications/AI Folder.app"
@@ -40,8 +40,8 @@ codesign --force --sign - --identifier io.github.pedrocasss.ai-folder "$APP"
 touch "$APP"
 
 echo "· porteiro"
-cp bin/ai-folder-run bin/claude bin/codex bin/gemini bin/open-login "$BASE/bin/"
-chmod +x "$BASE/bin/ai-folder-run" "$BASE/bin/claude" "$BASE/bin/codex" "$BASE/bin/gemini" "$BASE/bin/open-login"
+# os lançadores dos agentes próprios (acrescentados na app) são escritos pela app quando arranca
+for f in bin/*; do cp "$f" "$BASE/bin/"; chmod +x "$BASE/bin/$(basename "$f")"; done
 LINHA='export PATH="$HOME/.ai-folder/bin:$PATH"   # AI Folder'
 for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
   [ -f "$rc" ] || [ "$rc" = "$HOME/.zshrc" ] || continue

@@ -676,6 +676,7 @@ struct LinhaPasta: View {
 struct Principal: View {
     @EnvironmentObject var loja: Loja
     @State private var sel: Sel?
+    init(inicial: Sel? = nil) { _sel = State(initialValue: inicial) }
     @State private var versao = 0
     let relogio = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
@@ -732,6 +733,7 @@ struct Principal: View {
                 .id(versao)
             }
             .listStyle(.sidebar)
+            .modifier(FundoFotos(cor: Color(nsColor: .controlBackgroundColor)))
             .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 460)
             .toolbar {
                 ToolbarItem { Button { escolherRaiz() } label: { Label(t("Adicionar pasta"), systemImage: "folder.badge.plus") }.help(t("Mostrar outra pasta no navegador")) }
@@ -1005,7 +1007,7 @@ struct Definicoes: View {
                     } else if let c = conflito {
                         Label("\(t("Já existe um comando com este nome")) (\(caminhoBonito(c))). \(t("O AI Folder passa à frente dele."))", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                     }
-                    Text("\(t("Exemplo:")) cd ~/projeto && \(loja.config.atalho)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("\(t("Exemplo:")) cd ~/\(t("projeto")) && \(loja.config.atalho)").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 Cartao(titulo: t("Agente por omissão"), subtitulo: t("O que o atalho abre nas pastas sem agente definido.")) {
                     GrupoOpcoes {
@@ -1069,12 +1071,12 @@ struct FormAgente: View {
             Text(antigo == nil ? t("Adicionar agente") : t("Editar agente")).font(.title2.weight(.semibold))
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    linha(t("Nome"), "OpenCode", $agente.nome)
-                    linha(t("Comando"), "opencode", $agente.id, mono: true, ajuda: t("O comando que se escreve no terminal. O AI Folder põe um lançador com este nome à frente no PATH."))
+                    linha(t("Nome"), "My Agent", $agente.nome)
+                    linha(t("Comando"), "my-agent", $agente.id, mono: true, ajuda: t("O comando que se escreve no terminal. O AI Folder põe um lançador com este nome à frente no PATH."))
                     Text(t("Conta")).font(.headline)
-                    linha(t("Variável da pasta da conta (opcional)"), "OPENCODE_CONFIG_DIR", $agente.variavelConta, mono: true,
+                    linha(t("Variável da pasta da conta (opcional)"), "MY_AGENT_HOME", $agente.variavelConta, mono: true,
                           ajuda: t("A variável que o agente lê para saber onde está a configuração. Sem ela, fica com uma só conta."))
-                    linha(t("Pasta de configuração de sempre"), "~/.config/opencode", $pasta, mono: true)
+                    linha(t("Pasta de configuração de sempre"), "~/.my-agent", $pasta, mono: true)
                     Text(t("Modelo")).font(.headline)
                     GrupoOpcoes(minimo: 150) {
                         Ficha(titulo: t("Não escolher"), marcado: agente.modoModelo.isEmpty) { agente.modoModelo = "" }
@@ -1082,7 +1084,7 @@ struct FormAgente: View {
                         Ficha(titulo: t("Por opção"), subtitulo: "--model …", marcado: agente.modoModelo == "flag") { agente.modoModelo = "flag" }
                     }
                     if !agente.modoModelo.isEmpty {
-                        linha(agente.modoModelo == "env" ? t("Nome da variável") : t("Opção"), agente.modoModelo == "env" ? "OPENCODE_MODEL" : "--model", $agente.chaveModelo, mono: true)
+                        linha(agente.modoModelo == "env" ? t("Nome da variável") : t("Opção"), agente.modoModelo == "env" ? "MY_AGENT_MODEL" : "--model", $agente.chaveModelo, mono: true)
                         linha(t("Modelos sugeridos (separados por vírgulas)"), "model-a, model-b", $modelos, mono: true)
                     }
                     Text(t("Instalação e sessão")).font(.headline)
@@ -1182,10 +1184,56 @@ struct PainelMenu: View {
     }
 }
 
+// MARK: - Imagens do README (AI_FOLDER_FOTOS=<pasta>, com AI_FOLDER_HOME a apontar para dados de demonstração)
+
+let modoFotos = ProcessInfo.processInfo.environment["AI_FOLDER_FOTOS"] != nil
+/// Nas imagens, os fundos translúcidos (que não se desenham fora do ecrã) passam a cor sólida.
+struct FundoFotos: ViewModifier {
+    let cor: Color
+    func body(content: Content) -> some View {
+        if modoFotos { content.scrollContentBackground(.hidden).background(cor) } else { content }
+    }
+}
+/// Desenha os ecrãs fora do ecrã (numa janela longe da área visível) e grava PNG; não captura o ecrã de ninguém.
+func gerarFotos(_ pasta: String) {
+    NSApp.windows.forEach { $0.orderOut(nil) }
+    try? FileManager.default.createDirectory(atPath: pasta, withIntermediateDirectories: true)
+    let loja = Loja()
+    let escuro = ProcessInfo.processInfo.environment["AI_FOLDER_CLARO"] == nil
+    let fundo = Color(nsColor: .windowBackgroundColor)
+    let primeiraPasta = loja.config.agentesPasta.map(\.pasta).sorted().first ?? loja.config.raizes.first ?? home
+    let fotos: [(String, CGSize, AnyView)] = [
+        // só o painel da direita: a barra lateral é translúcida e o macOS não a desenha fora do ecrã
+        ("pasta", CGSize(width: 820, height: 672), AnyView(DetalhePasta(pasta: primeiraPasta, sel: .constant(nil)).environmentObject(loja).background(fundo))),
+        ("definicoes", CGSize(width: 820, height: 800), AnyView(Definicoes().environmentObject(loja).background(fundo))),
+        ("agente", CGSize(width: 520, height: 640), AnyView(FormAgente(agente: novoAgente(), antigo: nil).environmentObject(loja).background(fundo))),
+        ("menu", CGSize(width: 360, height: 420), AnyView(PainelMenu().environmentObject(loja).background(fundo).fixedSize(horizontal: false, vertical: true))),
+    ]
+    var janelas: [NSWindow] = []
+    for (_, tamanho, vista) in fotos {
+        let w = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: tamanho.width, height: tamanho.height), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: escuro ? .darkAqua : .aqua)
+        w.contentView = NSHostingView(rootView: vista.frame(width: tamanho.width, height: tamanho.height, alignment: .top).background(fundo))
+        w.orderFrontRegardless()
+        janelas.append(w)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        for (i, (nome, _, _)) in fotos.enumerated() {
+            guard let v = janelas[i].contentView else { continue }
+            v.layoutSubtreeIfNeeded()
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: pasta + "/" + nome + ".png"))
+        }
+        NSApp.terminate(nil)
+    }
+}
+
 // MARK: - App
 
 final class Delegado: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
+        if let pasta = ProcessInfo.processInfo.environment["AI_FOLDER_FOTOS"] { gerarFotos(pasta); return }
         if homeTeste == nil, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
@@ -1235,7 +1283,7 @@ let traducoes: [String: String] = [
     "Atalho no terminal": "Terminal shortcut", "Um comando curto que abre o agente definido para a pasta onde estás.": "A short command that opens the agent set for the folder you are in.",
     "Guardar": "Save", "Só letras minúsculas, números e hífen (até 20), e não pode ser o nome de um agente.": "Lowercase letters, digits and hyphens only (up to 20), and not an agent's name.",
     "Já existe um comando com este nome": "A command with this name already exists", "O AI Folder passa à frente dele.": "AI Folder takes precedence over it.",
-    "Exemplo:": "Example:", "Agente por omissão": "Default agent", "O que o atalho abre nas pastas sem agente definido.": "What the shortcut opens in folders without an agent.",
+    "Exemplo:": "Example:", "projeto": "project", "Agente por omissão": "Default agent", "O que o atalho abre nas pastas sem agente definido.": "What the shortcut opens in folders without an agent.",
     "Agentes": "Agents", "Cada agente usa os seus próprios modelos e contas.": "Each agent uses its own models and accounts.", "Pastas": "Folders", "Entrar": "Sign in",
     "em": "in", "Abrir AI Folder": "Open AI Folder", "Sair": "Quit",
     "No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth.": "In Gemini CLI you sign in when it opens; use /auth to switch accounts.",

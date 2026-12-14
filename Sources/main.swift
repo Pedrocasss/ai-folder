@@ -13,41 +13,103 @@ func t(_ pt: String) -> String { emPortugues ? pt : (traducoes[pt] ?? pt) }
 
 // MARK: - Agentes
 
-let home = NSHomeDirectory()
+/// AI_FOLDER_HOME: usar outra pasta pessoal (testes e imagens sem tocar na configuração verdadeira).
+let homeTeste = ProcessInfo.processInfo.environment["AI_FOLDER_HOME"]
+let home = homeTeste ?? NSHomeDirectory()
+/// AI_FOLDER_ECRA (testes e imagens): abre já num ecrã — definicoes, novo-agente, pasta:<caminho> ou perfil:<id>.
+let ecraInicial = ProcessInfo.processInfo.environment["AI_FOLDER_ECRA"] ?? ""
 let base = home + "/.ai-folder"
 
-struct Agente: Identifiable {
-    let id: String            // nome do comando
-    let nome: String
-    let simbolo: String
-    let cor: String
-    let pastaPrincipal: String       // a configuração «de sempre» desse agente (perfil principal)
-    let partilhar: [String]          // o que se liga da principal para os perfis novos (relativo à pasta do perfil)
-    let modelos: [String]            // atalhos; qualquer outro id escreve-se à mão
-    let exemploModelo: String
-    let login: String                // comando de login (depois do binário)
-    let instalar: String             // onde se instala
+struct Agente: Identifiable, Codable, Hashable {
+    var id: String                   // nome do comando
+    var nome: String
+    var simbolo: String
+    var cor: String
+    var variavelConta: String        // variável que aponta para a pasta do perfil ("" = uma só conta)
+    var pastaPrincipal: String       // a configuração «de sempre» desse agente (perfil principal)
+    var partilhar: [String]          // o que se liga da principal para os perfis novos (relativo à pasta do perfil)
+    var modoModelo: String           // "env" (variável), "flag" (opção do comando) ou "" (não se escolhe)
+    var chaveModelo: String          // nome da variável ou da opção
+    var valorModelo: String          // valor, com %s no lugar do modelo
+    var modelos: [String]            // atalhos; qualquer outro id escreve-se à mão
+    var exemploModelo: String
+    var login: String                // comando de login (depois do binário; %@ = o binário)
+    var notaLogin: String            // quando não há comando de login
+    var instalar: String             // onde se instala
+    var proprio: Bool                // acrescentado pelo utilizador
+
+    var umaConta: Bool { variavelConta.isEmpty }
+
+    init(id: String, nome: String, simbolo: String, cor: String, variavelConta: String, pastaPrincipal: String, partilhar: [String],
+         modoModelo: String, chaveModelo: String, valorModelo: String, modelos: [String], exemploModelo: String,
+         login: String, notaLogin: String, instalar: String, proprio: Bool) {
+        self.id = id; self.nome = nome; self.simbolo = simbolo; self.cor = cor; self.variavelConta = variavelConta; self.pastaPrincipal = pastaPrincipal
+        self.partilhar = partilhar; self.modoModelo = modoModelo; self.chaveModelo = chaveModelo; self.valorModelo = valorModelo; self.modelos = modelos
+        self.exemploModelo = exemploModelo; self.login = login; self.notaLogin = notaLogin; self.instalar = instalar; self.proprio = proprio
+    }
+    /// Tolerante: um campo que falte (config de outra versão) fica com o valor por omissão, em vez de a config inteira deixar de se ler.
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func s(_ k: CodingKeys, _ p: String = "") -> String { (try? c.decodeIfPresent(String.self, forKey: k)) ?? nil ?? p }
+        id = s(.id); nome = s(.nome); simbolo = s(.simbolo, "terminal.fill"); cor = s(.cor, "#8E8E93")
+        variavelConta = s(.variavelConta); pastaPrincipal = s(.pastaPrincipal)
+        partilhar = ((try? c.decodeIfPresent([String].self, forKey: .partilhar)) ?? nil) ?? []
+        modoModelo = s(.modoModelo); chaveModelo = s(.chaveModelo); valorModelo = s(.valorModelo, "%s")
+        modelos = ((try? c.decodeIfPresent([String].self, forKey: .modelos)) ?? nil) ?? []
+        exemploModelo = s(.exemploModelo); login = s(.login); notaLogin = s(.notaLogin); instalar = s(.instalar)
+        proprio = true   // o que vem da configuração é sempre do utilizador
+    }
+    var escolheModelo: Bool { !modoModelo.isEmpty && !chaveModelo.isEmpty }
 }
 
-let agentes: [Agente] = [
-    .init(id: "claude", nome: "Claude Code", simbolo: "asterisk", cor: "#D97757", pastaPrincipal: home + "/.claude",
+let agentesBase: [Agente] = [
+    .init(id: "claude", nome: "Claude Code", simbolo: "asterisk", cor: "#D97757", variavelConta: "CLAUDE_CONFIG_DIR", pastaPrincipal: home + "/.claude",
           partilhar: ["CLAUDE.md", "settings.json", "skills", "plugins", "agents", "commands", "output-styles"],
-          modelos: ["opus", "sonnet", "haiku"], exemploModelo: "claude-opus-4-1", login: "auth logout >/dev/null 2>&1; %@ auth login",
-          instalar: "https://docs.claude.com/en/docs/claude-code"),
-    .init(id: "codex", nome: "Codex", simbolo: "chevron.left.forwardslash.chevron.right", cor: "#10A37F", pastaPrincipal: home + "/.codex",
-          partilhar: ["config.toml", "AGENTS.md", "prompts"], modelos: [], exemploModelo: "gpt-5.5", login: "logout >/dev/null 2>&1; %@ login",
-          instalar: "https://developers.openai.com/codex/cli"),
-    .init(id: "gemini", nome: "Gemini CLI", simbolo: "sparkle", cor: "#4285F4", pastaPrincipal: home,
-          partilhar: [".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/extensions"], modelos: [], exemploModelo: "gemini-2.5-pro", login: "",
-          instalar: "https://geminicli.com"),
+          modoModelo: "env", chaveModelo: "ANTHROPIC_MODEL", valorModelo: "%s",
+          modelos: ["opus", "sonnet", "haiku"], exemploModelo: "claude-opus-4-1", login: "auth logout >/dev/null 2>&1; %@ auth login", notaLogin: "",
+          instalar: "https://docs.claude.com/en/docs/claude-code", proprio: false),
+    .init(id: "codex", nome: "Codex", simbolo: "chevron.left.forwardslash.chevron.right", cor: "#10A37F", variavelConta: "CODEX_HOME", pastaPrincipal: home + "/.codex",
+          partilhar: ["config.toml", "AGENTS.md", "prompts"], modoModelo: "flag", chaveModelo: "-c", valorModelo: "model=\"%s\"",
+          modelos: [], exemploModelo: "gpt-5.5", login: "logout >/dev/null 2>&1; %@ login", notaLogin: "",
+          instalar: "https://developers.openai.com/codex/cli", proprio: false),
+    .init(id: "gemini", nome: "Gemini CLI", simbolo: "sparkle", cor: "#4285F4", variavelConta: "GEMINI_CLI_HOME", pastaPrincipal: home,
+          partilhar: [".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/extensions"], modoModelo: "env", chaveModelo: "GEMINI_MODEL", valorModelo: "%s",
+          modelos: [], exemploModelo: "gemini-2.5-pro", login: "", notaLogin: "No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth.",
+          instalar: "https://geminicli.com", proprio: false),
+    .init(id: "grok", nome: "Grok Build", simbolo: "bolt.fill", cor: "#6B7280", variavelConta: "GROK_HOME", pastaPrincipal: home + "/.grok",
+          partilhar: ["config.toml"], modoModelo: "env", chaveModelo: "GROK_DEFAULT_MODEL", valorModelo: "%s",
+          modelos: [], exemploModelo: "grok-build", login: "login", notaLogin: "",
+          instalar: "https://docs.x.ai/build/overview", proprio: false),
+    .init(id: "muse", nome: "Muse Code", simbolo: "wand.and.stars", cor: "#0866FF", variavelConta: "", pastaPrincipal: "",
+          partilhar: [], modoModelo: "flag", chaveModelo: "--model", valorModelo: "%s",
+          modelos: ["muse-spark-1.3", "muse-spark-1.2", "muse-ember-1.1"], exemploModelo: "muse-spark-1.3", login: "",
+          notaLogin: "No Muse Code, a sessão inicia-se ao abrir; para trocar de conta usa /login.",
+          instalar: "https://dev.meta.ai/docs/muse-code/", proprio: false),
 ]
-func agente(_ id: String) -> Agente { agentes.first { $0.id == id } ?? agentes[0] }
+/// Os agentes acrescentados pelo utilizador (vêm da configuração; a Loja mantém isto atualizado).
+var agentesProprios: [Agente] = []
+var agentes: [Agente] { agentesBase + agentesProprios }
+let idsBase = Set(agentesBase.map(\.id))
+/// Os agentes próprios que se podem usar: id válido, sem repetir um de origem nem outro próprio.
+func limparProprios(_ l: [Agente]) -> [Agente] {
+    var vistos = idsBase
+    return l.filter { a in idAgenteValido(a.id) && vistos.insert(a.id).inserted }.map { var a = $0; a.proprio = true; return a }
+}
+let agenteDesconhecido = Agente(id: "?", nome: "?", simbolo: "questionmark", cor: "#8E8E93", variavelConta: "", pastaPrincipal: "", partilhar: [],
+                                modoModelo: "", chaveModelo: "", valorModelo: "%s", modelos: [], exemploModelo: "", login: "", notaLogin: "", instalar: "", proprio: true)
+func agente(_ id: String) -> Agente { agentes.first { $0.id == id } ?? agenteDesconhecido }
+
+/// Comandos que um agente novo (ou o atalho) não pode tapar.
+let reservados: Set<String> = ["ai-folder-run", "open-login", "ls", "cd", "cp", "mv", "rm", "git", "sh", "zsh", "bash", "open", "sudo", "node", "npm", "npx", "python", "python3", "brew", "swift", "ssh", "make"]
+func comandoDoSistema(_ a: String) -> Bool { ["/bin", "/usr/bin", "/sbin", "/usr/sbin"].contains { FileManager.default.fileExists(atPath: $0 + "/" + a) } }
+func idAgenteValido(_ a: String) -> Bool { a.range(of: "^[a-z][a-z0-9._-]{0,29}$", options: .regularExpression) != nil && !reservados.contains(a) && !comandoDoSistema(a) }
+func variavelValida(_ v: String) -> Bool { v.range(of: "^[A-Za-z_][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil }
 
 /// Onde está o binário verdadeiro (fora de ~/.ai-folder/bin), ou nil se não está instalado.
 func binario(_ id: String) -> String? {
     let caminhos = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         + [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home + "/.npm-global/bin", home + "/.bun/bin"]
-    for d in caminhos where d != base + "/bin" {
+    for d in caminhos where d != base + "/bin" && d != NSHomeDirectory() + "/.ai-folder/bin" {
         let f = d + "/" + id
         if FileManager.default.isExecutableFile(atPath: f) { return f }
     }
@@ -77,8 +139,10 @@ struct Config: Codable {
     var padroes: [String: String]    // agente → perfil por omissão
     var agentePadrao: String
     var atalho: String
+    var agentesProprios: [Agente]?   // opcional: as configurações antigas não o têm
 }
-struct Sessao { var ligada: Bool; var texto: String }
+/// ligada: nil = o AI Folder não sabe ver a sessão deste agente.
+struct Sessao { var ligada: Bool?; var texto: String }
 
 let configPath = base + "/config.json"
 let ignorar: Set<String> = ["node_modules", "dist", "build", ".git", "venv", ".venv", "__pycache__", "Pods", "DerivedData", "target", "vendor", ".next"]
@@ -89,11 +153,14 @@ func padraoConfig() -> Config {
     let fm = FileManager.default
     let raizes = ["/Developer", "/Projects", "/Desktop"].map { home + $0 }.filter { fm.fileExists(atPath: $0) }
     var perfis: [Perfil] = []; var padroes: [String: String] = [:]
-    for (i, a) in agentes.enumerated() where a.id == "claude" || binario(a.id) != nil {
-        perfis.append(Perfil(id: "principal-\(a.id)", nome: t("Principal"), cor: paleta[i % paleta.count], agente: a.id, pastaConfig: a.pastaPrincipal, modelo: "", navegador: "copiar"))
+    for (i, a) in agentesBase.enumerated() where a.id == "claude" || binario(a.id) != nil {
+        perfis.append(perfilPrincipal(a, cor: paleta[i % paleta.count]))
         padroes[a.id] = "principal-\(a.id)"
     }
-    return Config(perfis: perfis, regras: [], agentesPasta: [], raizes: raizes.isEmpty ? [home] : [raizes[0]], padroes: padroes, agentePadrao: "claude", atalho: "ai")
+    return Config(perfis: perfis, regras: [], agentesPasta: [], raizes: raizes.isEmpty ? [home] : [raizes[0]], padroes: padroes, agentePadrao: "claude", atalho: "ai", agentesProprios: [])
+}
+func perfilPrincipal(_ a: Agente, cor: String) -> Perfil {
+    Perfil(id: "principal-\(a.id)", nome: t("Principal"), cor: cor, agente: a.id, pastaConfig: a.pastaPrincipal, modelo: "", navegador: "copiar")
 }
 
 func lerConfig() -> Config {
@@ -120,6 +187,19 @@ func gravarConfig(_ c: Config, atalhoAntigo: String? = nil) {
     linhas("folders", c.regras.map { [$0.pasta, $0.agente, $0.perfil, $0.modelo] })
     linhas("agents", c.agentesPasta.map { [$0.pasta, $0.agente] })
     linhas("defaults", c.padroes.sorted { $0.key < $1.key }.map { [$0.key, $0.value] } + [["agente", c.agentePadrao]])
+    let todos = agentesBase + limparProprios(c.agentesProprios ?? [])
+    linhas("agentdefs", todos.map { [$0.id, $0.variavelConta, $0.pastaPrincipal, $0.modoModelo, $0.chaveModelo, $0.valorModelo] })
+    // um lançador por agente (o mesmo nome do comando verdadeiro, à frente no PATH); os de agentes apagados saem
+    let marca = "# Lançador do AI Folder"
+    for a in todos {
+        let f = base + "/bin/" + a.id
+        let txt = "#!/bin/sh\n\(marca)\nexec \"$HOME/.ai-folder/bin/ai-folder-run\" \(a.id) \"$@\"\n"
+        if (try? String(contentsOfFile: f, encoding: .utf8)) != txt { try? txt.write(toFile: f, atomically: true, encoding: .utf8); chmod(f, 0o755) }
+    }
+    let ids = Set(todos.map(\.id))
+    for f in (try? fm.contentsOfDirectory(atPath: base + "/bin")) ?? [] where !ids.contains(f) {
+        if let txt = try? String(contentsOfFile: base + "/bin/" + f, encoding: .utf8), txt.contains(marca) { try? fm.removeItem(atPath: base + "/bin/" + f) }
+    }
     if let a = atalhoAntigo, a != c.atalho, atalhoValido(a), fm.fileExists(atPath: base + "/bin/" + a) { try? fm.removeItem(atPath: base + "/bin/" + a) }
     if atalhoValido(c.atalho) {
         let f = base + "/bin/" + c.atalho
@@ -127,8 +207,9 @@ func gravarConfig(_ c: Config, atalhoAntigo: String? = nil) {
         chmod(f, 0o755)
     }
 }
-let reservados: Set<String> = ["claude", "codex", "gemini", "ai-folder-run", "open-login", "ls", "cd", "cp", "mv", "rm", "git", "sh", "zsh", "bash", "open", "sudo"]
-func atalhoValido(_ a: String) -> Bool { a.range(of: "^[a-z][a-z0-9-]{0,19}$", options: .regularExpression) != nil && !reservados.contains(a) }
+func atalhoValido(_ a: String) -> Bool {
+    a.range(of: "^[a-z][a-z0-9-]{0,19}$", options: .regularExpression) != nil && !reservados.contains(a) && !agentes.contains { $0.id == a }
+}
 /// Já existe outro comando com este nome no PATH (ex.: `code` do VS Code)?
 func atalhoEmConflito(_ a: String) -> String? {
     for d in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["/usr/local/bin", "/opt/homebrew/bin"] where d != base + "/bin" {
@@ -153,7 +234,13 @@ func lerSessao(_ p: Perfil) -> Sessao {
         let g = p.pastaConfig + "/.gemini"
         if let e = lerJSON(g + "/google_accounts.json")?["active"] as? String, !e.isEmpty { return Sessao(ligada: true, texto: e) }
         if fm.fileExists(atPath: g + "/oauth_creds.json") { return Sessao(ligada: true, texto: t("Sessão iniciada")) }
-    default: break
+    default:
+        // outros agentes: um ficheiro de credenciais conhecido diz que há sessão; sem ele não se sabe (pode estar no porta-chaves)
+        let pasta = p.pastaConfig.isEmpty ? agente(p.agente).pastaPrincipal : p.pastaConfig
+        if !pasta.isEmpty, ["auth.json", "credentials.json", "auth", "oauth_creds.json"].contains(where: { fm.fileExists(atPath: pasta + "/" + $0) }) {
+            return Sessao(ligada: true, texto: t("Sessão iniciada"))
+        }
+        return Sessao(ligada: nil, texto: t("Sessão gerida pelo agente"))
     }
     return Sessao(ligada: false, texto: t("Sem sessão iniciada"))
 }
@@ -181,11 +268,18 @@ func abrirTerminal(_ comando: String) {
 // MARK: - Estado
 
 final class Loja: ObservableObject {
-    @Published var config = lerConfig()
+    @Published var config: Config { didSet { agentesProprios = limparProprios(config.agentesProprios ?? []) } }
     @Published var sessoes: [String: Sessao] = [:]
     @Published var instalados: [String: Bool] = [:]
 
-    init() { gravarConfig(config); atualizar() }
+    init() {
+        var c = lerConfig()
+        agentesProprios = limparProprios(c.agentesProprios ?? [])
+        // um atalho antigo com o nome de um agente (ex.: grok) ficava tapado pelo lançador do agente: volta a «ai»
+        if !atalhoValido(c.atalho) && agentes.contains(where: { $0.id == c.atalho }) { c.atalho = "ai" }
+        config = c
+        gravarConfig(config); atualizar()
+    }
 
     var perfis: [Perfil] { config.perfis }
     func perfis(de a: String) -> [Perfil] { config.perfis.filter { $0.agente == a } }
@@ -196,7 +290,7 @@ final class Loja: ObservableObject {
         var s: [String: Sessao] = [:]
         for p in config.perfis { s[p.id] = lerSessao(p) }
         sessoes = s
-        instalados = Dictionary(uniqueKeysWithValues: agentes.map { ($0.id, binario($0.id) != nil) })
+        instalados = Dictionary(agentes.map { ($0.id, binario($0.id) != nil) }, uniquingKeysWith: { a, _ in a })
     }
     func gravar(atalhoAntigo: String? = nil) { gravarConfig(config, atalhoAntigo: atalhoAntigo); atualizar() }
 
@@ -236,8 +330,19 @@ final class Loja: ObservableObject {
     }
     func alterarPerfil(_ p: Perfil) { if let i = config.perfis.firstIndex(where: { $0.id == p.id }) { config.perfis[i] = p; gravar() } }
 
+    /// Pode ter mais um perfil? (os agentes de uma só conta ficam com o principal)
+    func podeNovoPerfil(_ a: String) -> Bool { perfis(de: a).isEmpty || !agente(a).umaConta }
     func novoPerfil(_ a: String) -> Perfil {
         let ag = agente(a)
+        let n = config.perfis.count
+        if perfis(de: a).isEmpty {   // o primeiro perfil de um agente é a configuração de sempre dele
+            var p = perfilPrincipal(ag, cor: paleta[n % paleta.count])
+            if perfil(p.id) != nil { p.id += "-" + String(UUID().uuidString.prefix(4)).lowercased() }
+            config.perfis.append(p)
+            if config.padroes[a] == nil || perfil(config.padroes[a]!) == nil { config.padroes[a] = p.id }
+            gravar()
+            return p
+        }
         let id = String(UUID().uuidString.prefix(8)).lowercased()
         let dir = base + "/perfis/" + id
         let fm = FileManager.default
@@ -247,7 +352,6 @@ final class Loja: ObservableObject {
             try? fm.createDirectory(atPath: (destino as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
             try? fm.createSymbolicLink(atPath: destino, withDestinationPath: ag.pastaPrincipal + "/" + f)
         }
-        let n = config.perfis.count
         let p = Perfil(id: id, nome: "\(t("Conta")) \(perfis(de: a).count + 1)", cor: paleta[n % paleta.count], agente: a, pastaConfig: dir, modelo: "", navegador: "copiar")
         config.perfis.append(p)
         if config.padroes[a] == nil { config.padroes[a] = id }
@@ -264,6 +368,48 @@ final class Loja: ObservableObject {
         if config.padroes[p.agente] == id { config.padroes[p.agente] = perfis(de: p.agente).first?.id }
         gravar()
     }
+    /// Acrescenta ou altera um agente próprio. Devolve um erro para mostrar, ou nil.
+    func guardarAgente(_ a: Agente, antigo: String?) -> String? {
+        var lista = config.agentesProprios ?? []
+        if a.id != antigo {
+            if !idAgenteValido(a.id) { return t("O comando tem de ser em minúsculas (letras, números, . _ -) e não pode ser um comando do sistema.") }
+            if agentes.contains(where: { $0.id == a.id }) { return t("Já existe um agente com este comando.") }
+            if a.id == config.atalho { return t("É o nome do atalho; escolhe outro.") }
+        }
+        if a.nome.trimmingCharacters(in: .whitespaces).isEmpty { return t("Falta o nome.") }
+        if !a.variavelConta.isEmpty && !variavelValida(a.variavelConta) { return t("A variável da conta só pode ter letras, números e _.") }
+        if !a.variavelConta.isEmpty && a.pastaPrincipal.isEmpty { return t("Com uma variável de conta, indica também a pasta de configuração de sempre.") }
+        if a.modoModelo == "env" && !variavelValida(a.chaveModelo) { return t("A variável do modelo só pode ter letras, números e _.") }
+        if a.modoModelo == "flag" && !a.chaveModelo.hasPrefix("-") { return t("A opção do modelo começa por - (ex.: --model).") }
+        if let antigo, let i = lista.firstIndex(where: { $0.id == antigo }) {
+            let pastaAntiga = lista[i].pastaPrincipal
+            lista[i] = a
+            if pastaAntiga != a.pastaPrincipal {   // o perfil principal acompanha a pasta de sempre
+                for j in config.perfis.indices where config.perfis[j].agente == antigo && config.perfis[j].pastaConfig == pastaAntiga { config.perfis[j].pastaConfig = a.pastaPrincipal }
+            }
+            if antigo != a.id {   // mudou o comando: leva os perfis e as regras atrás
+                for j in config.perfis.indices where config.perfis[j].agente == antigo { config.perfis[j].agente = a.id }
+                for j in config.regras.indices where config.regras[j].agente == antigo { config.regras[j].agente = a.id }
+                for j in config.agentesPasta.indices where config.agentesPasta[j].agente == antigo { config.agentesPasta[j].agente = a.id }
+                if let p = config.padroes.removeValue(forKey: antigo) { config.padroes[a.id] = p }
+                if config.agentePadrao == antigo { config.agentePadrao = a.id }
+            }
+        } else { lista.append(a) }
+        config.agentesProprios = lista
+        if perfis(de: a.id).isEmpty { _ = novoPerfil(a.id) } else { gravar() }
+        return nil
+    }
+    /// Tira um agente próprio, os perfis e as regras dele. As pastas de configuração ficam.
+    func apagarAgente(_ id: String) {
+        guard !idsBase.contains(id) else { config.agentesProprios = (config.agentesProprios ?? []).filter { $0.id != id }; gravar(); return }
+        config.agentesProprios = (config.agentesProprios ?? []).filter { $0.id != id }
+        config.perfis.removeAll { $0.agente == id }
+        config.regras.removeAll { $0.agente == id }
+        config.agentesPasta.removeAll { $0.agente == id }
+        config.padroes.removeValue(forKey: id)
+        if config.agentePadrao == id { config.agentePadrao = "claude" }
+        gravar()
+    }
     func adicionarRaiz(_ p: String) { if !config.raizes.contains(p) { config.raizes.append(p); gravar() } }
     func removerRaiz(_ p: String) { config.raizes.removeAll { $0 == p }; gravar() }
 
@@ -276,14 +422,13 @@ final class Loja: ObservableObject {
         let ag = agente(p.agente)
         guard let bin = binario(ag.id) else { return }
         var env = "export BROWSER=\(aspas(base + "/bin/open-login")) AI_FOLDER_BROWSER=\(aspas(p.navegador)); "
-        switch ag.id {
-        case "claude": env += p.pastaConfig == ag.pastaPrincipal ? "unset CLAUDE_CONFIG_DIR; " : "export CLAUDE_CONFIG_DIR=\(aspas(p.pastaConfig)); "
-        case "codex": env += p.pastaConfig == ag.pastaPrincipal ? "unset CODEX_HOME; " : "export CODEX_HOME=\(aspas(p.pastaConfig)); "
-        default: env += p.pastaConfig == ag.pastaPrincipal ? "unset GEMINI_CLI_HOME; " : "export GEMINI_CLI_HOME=\(aspas(p.pastaConfig)); "
+        if variavelValida(ag.variavelConta) {
+            env += p.pastaConfig == ag.pastaPrincipal || p.pastaConfig.isEmpty ? "unset \(ag.variavelConta); " : "export \(ag.variavelConta)=\(aspas(p.pastaConfig)); "
         }
-        let titulo = "echo '\(ag.nome) · \(p.nome.replacingOccurrences(of: "'", with: ""))'; "
+        let titulo = "echo \(aspas(ag.nome + " · " + p.nome)); "
+        let nota = ag.notaLogin.isEmpty ? "\(t("A sessão inicia-se ao abrir o")) \(ag.nome)." : t(ag.notaLogin)
         let cmd = ag.login.isEmpty
-            ? "echo '\(t("No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth."))'; \(aspas(bin))"
+            ? "echo \(aspas(nota)); \(aspas(bin))"
             : "\(aspas(bin)) " + ag.login.replacingOccurrences(of: "%@", with: aspas(bin))
         abrirTerminal("cd ~ && \(env)\(titulo)\(cmd)")
     }
@@ -344,7 +489,7 @@ struct EstadoPerfil: View {
         let s = loja.sessoes[perfil.id]
         let instalado = loja.instalados[perfil.agente] == true
         HStack(spacing: 5) {
-            Circle().fill(!instalado ? Color.secondary : (s?.ligada == true ? Color.green : Color.orange)).frame(width: 7, height: 7)
+            Circle().fill(!instalado || s == nil ? Color.secondary : (s?.ligada == true ? Color.green : s?.ligada == false ? Color.orange : Color.blue.opacity(0.6))).frame(width: 7, height: 7)
             Text(instalado ? (s?.texto ?? "") : t("Não instalado")).lineLimit(1).truncationMode(.middle)
         }.font(.caption).foregroundStyle(.secondary)
     }
@@ -465,6 +610,9 @@ struct EscolhaModelo: View {
     @State private var outro = ""
     var body: some View {
         let ag = agente(agenteId)
+        if !ag.escolheModelo {
+            Text("\(t("O AI Folder não escolhe o modelo do")) \(ag.nome); \(t("escolhe-o dentro do agente."))").font(.callout).foregroundStyle(.secondary)
+        } else {
         VStack(alignment: .leading, spacing: 10) {
             GrupoOpcoes(minimo: 120) {
                 if let h = herdado { Ficha(titulo: t("Herdar"), subtitulo: h, marcado: atual.isEmpty) { definir("") } }
@@ -479,6 +627,7 @@ struct EscolhaModelo: View {
             if !atual.isEmpty && !ag.modelos.contains(atual) {
                 Label("\(t("Em uso")): \(atual)", systemImage: "cpu").font(.caption).foregroundStyle(.secondary)
             }
+        }
         }
     }
 }
@@ -557,7 +706,8 @@ struct Principal: View {
                         Spacer()
                         Menu {
                             ForEach(agentes) { a in
-                                Button("\(t("Perfil")) \(a.nome)\(loja.instalados[a.id] == true ? "" : " (\(t("não instalado")))")") { sel = .perfil(loja.novoPerfil(a.id).id) }
+                                let extra = !loja.podeNovoPerfil(a.id) ? " (\(t("uma só conta")))" : loja.instalados[a.id] == true ? "" : " (\(t("não instalado")))"
+                                Button("\(t("Perfil")) \(a.nome)\(extra)") { sel = .perfil(loja.novoPerfil(a.id).id) }.disabled(!loja.podeNovoPerfil(a.id))
                             }
                         } label: { Image(systemName: "plus.circle") }
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(t("Novo perfil"))
@@ -596,6 +746,11 @@ struct Principal: View {
             }
         }
         .onReceive(relogio) { _ in loja.atualizar() }
+        .onAppear {
+            if ecraInicial == "definicoes" || ecraInicial == "novo-agente" { sel = .definicoes }
+            else if ecraInicial.hasPrefix("pasta:") { sel = .pasta(String(ecraInicial.dropFirst(6))) }
+            else if ecraInicial.hasPrefix("perfil:") { sel = .perfil(String(ecraInicial.dropFirst(7))) }
+        }
     }
 
     func escolherRaiz() {
@@ -612,7 +767,7 @@ struct BoasVindas: View {
             Text("AI Folder").font(.largeTitle.weight(.semibold))
             Text(t("Escolhe uma pasta à esquerda: que agente abre, com que conta e com que modelo."))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
-            Text("\(t("No terminal, escreve")) `\(loja.config.atalho)` \(t("(ou claude, codex, gemini) e entra o agente certo."))")
+            Text("\(t("No terminal, escreve")) `\(loja.config.atalho)` \(t("(ou o comando de um agente, como claude ou codex) e entra o agente certo."))")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
         }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -708,7 +863,7 @@ struct CartaoAgentePasta: View {
             GrupoOpcoes {
                 Ficha(titulo: t("Herdar"), subtitulo: mae.perfil?.nome, marcado: (r?.perfil ?? "").isEmpty) { loja.definirRegra(pasta, agenteId, perfil: "") }
                 ForEach(perfisA) { p in
-                    Ficha(titulo: p.nome, subtitulo: loja.sessoes[p.id]?.ligada == true ? nil : t("sem sessão"), marcado: r?.perfil == p.id) { loja.definirRegra(pasta, agenteId, perfil: p.id) }
+                    Ficha(titulo: p.nome, subtitulo: loja.sessoes[p.id]?.ligada == false ? t("sem sessão") : nil, marcado: r?.perfil == p.id) { loja.definirRegra(pasta, agenteId, perfil: p.id) }
                 }
             }
             Text(t("Modelo")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -770,7 +925,11 @@ struct DetalhePerfil: View {
                         Button { loja.alterarPerfil(perfil); loja.login(perfil) } label: {
                             Label(s?.ligada == true ? t("Trocar de conta") : t("Iniciar sessão"), systemImage: "person.crop.circle.badge.checkmark")
                         }.buttonStyle(EstiloBotao(tipo: .primario(cor))).disabled(!instalado)
-                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: perfil.pastaConfig)) } label: { Label(t("Pasta de configuração"), systemImage: "gearshape") }.buttonStyle(EstiloBotao())
+                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: perfil.pastaConfig)) } label: { Label(t("Pasta de configuração"), systemImage: "gearshape") }
+                            .buttonStyle(EstiloBotao()).disabled(perfil.pastaConfig.isEmpty || !FileManager.default.fileExists(atPath: perfil.pastaConfig))
+                    }
+                    if a.umaConta {
+                        Text("\(a.nome) \(t("ainda não deixa separar contas por pasta: fica com uma só conta (a de sempre)."))").font(.caption).foregroundStyle(.secondary)
                     }
                     Text(t("Abrir o link de login em")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     GrupoOpcoes(minimo: 120) {
@@ -825,6 +984,8 @@ struct DetalhePerfil: View {
 struct Definicoes: View {
     @EnvironmentObject var loja: Loja
     @State private var atalho = ""
+    @State private var editar: Agente?
+    @State private var apagar: Agente?
     var body: some View {
         let conflito = atalhoValido(atalho) ? atalhoEmConflito(atalho) : nil
         ScrollView {
@@ -855,26 +1016,113 @@ struct Definicoes: View {
                         }
                     }
                 }
-                Cartao(titulo: t("Agentes"), subtitulo: t("Cada agente usa os seus próprios modelos e contas.")) {
+                Cartao(titulo: t("Agentes"), subtitulo: t("Cada agente usa os seus próprios modelos e contas. Qualquer agente de terminal pode entrar aqui.")) {
                     ForEach(agentes) { a in
                         HStack(spacing: 10) {
                             IconeAgente(id: a.id, tamanho: 24)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(a.nome).font(.body.weight(.medium))
-                                Text(binario(a.id).map(caminhoBonito) ?? t("Não instalado")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                Text(a.nome).font(.body.weight(.medium)).lineLimit(1)
+                                Text(binario(a.id).map(caminhoBonito) ?? "\(a.id) · \(t("não instalado"))").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
-                            Spacer()
-                            if loja.instalados[a.id] != true {
-                                Button(t("Como instalar")) { NSWorkspace.shared.open(URL(string: a.instalar)!) }.buttonStyle(EstiloBotao(pequeno: true))
+                            Spacer(minLength: 6)
+                            if loja.instalados[a.id] != true, let u = URL(string: a.instalar), u.scheme?.hasPrefix("http") == true {
+                                Button(t("Como instalar")) { NSWorkspace.shared.open(u) }.buttonStyle(EstiloBotao(pequeno: true))
                             } else if let p = loja.padrao(a.id) {
                                 Etiqueta(texto: p.nome, cor: Color(hex: p.cor))
                             }
+                            if a.proprio {
+                                Button { editar = a } label: { Image(systemName: "pencil") }.buttonStyle(EstiloBotao(pequeno: true)).help(t("Editar agente"))
+                                Button { apagar = a } label: { Image(systemName: "trash") }.buttonStyle(EstiloBotao(tipo: .perigo, pequeno: true)).help(t("Apagar agente"))
+                            }
                         }
                     }
+                    Button { editar = novoAgente() } label: { Label(t("Adicionar agente"), systemImage: "plus") }.buttonStyle(EstiloBotao())
                 }
+                .sheet(item: $editar) { a in FormAgente(agente: a, antigo: a.nome.isEmpty ? nil : a.id).environmentObject(loja) }
+                .confirmationDialog("\(t("Apagar o agente")) «\(apagar?.nome ?? "")»?", isPresented: Binding(get: { apagar != nil }, set: { if !$0 { apagar = nil } })) {
+                    Button(t("Apagar"), role: .destructive) { if let a = apagar { loja.apagarAgente(a.id) }; apagar = nil }
+                } message: { Text(t("Os perfis e as regras de pasta deste agente saem. As pastas de configuração e o programa não são apagados.")) }
             }.padding(28).frame(maxWidth: 780, alignment: .leading)
         }
         .navigationTitle(t("Definições"))
+        .onAppear { if ecraInicial == "novo-agente" && editar == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { editar = novoAgente() } } }
+    }
+}
+
+func novoAgente() -> Agente {
+    Agente(id: "", nome: "", simbolo: "terminal.fill", cor: paleta[(agentesProprios.count + 3) % paleta.count], variavelConta: "", pastaPrincipal: "", partilhar: [],
+           modoModelo: "", chaveModelo: "", valorModelo: "%s", modelos: [], exemploModelo: "", login: "", notaLogin: "", instalar: "", proprio: true)
+}
+
+/// Formulário de um agente próprio: o que o lançador precisa para o abrir com a conta e o modelo certos.
+struct FormAgente: View {
+    @EnvironmentObject var loja: Loja
+    @Environment(\.dismiss) var fechar
+    @State var agente: Agente
+    let antigo: String?
+    @State private var pasta = ""
+    @State private var modelos = ""
+    @State private var erro: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(antigo == nil ? t("Adicionar agente") : t("Editar agente")).font(.title2.weight(.semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    linha(t("Nome"), "OpenCode", $agente.nome)
+                    linha(t("Comando"), "opencode", $agente.id, mono: true, ajuda: t("O comando que se escreve no terminal. O AI Folder põe um lançador com este nome à frente no PATH."))
+                    Text(t("Conta")).font(.headline)
+                    linha(t("Variável da pasta da conta (opcional)"), "OPENCODE_CONFIG_DIR", $agente.variavelConta, mono: true,
+                          ajuda: t("A variável que o agente lê para saber onde está a configuração. Sem ela, fica com uma só conta."))
+                    linha(t("Pasta de configuração de sempre"), "~/.config/opencode", $pasta, mono: true)
+                    Text(t("Modelo")).font(.headline)
+                    GrupoOpcoes(minimo: 150) {
+                        Ficha(titulo: t("Não escolher"), marcado: agente.modoModelo.isEmpty) { agente.modoModelo = "" }
+                        Ficha(titulo: t("Por variável"), subtitulo: "MODEL=…", marcado: agente.modoModelo == "env") { agente.modoModelo = "env" }
+                        Ficha(titulo: t("Por opção"), subtitulo: "--model …", marcado: agente.modoModelo == "flag") { agente.modoModelo = "flag" }
+                    }
+                    if !agente.modoModelo.isEmpty {
+                        linha(agente.modoModelo == "env" ? t("Nome da variável") : t("Opção"), agente.modoModelo == "env" ? "OPENCODE_MODEL" : "--model", $agente.chaveModelo, mono: true)
+                        linha(t("Modelos sugeridos (separados por vírgulas)"), "model-a, model-b", $modelos, mono: true)
+                    }
+                    Text(t("Instalação e sessão")).font(.headline)
+                    linha(t("Página de instalação (opcional)"), "https://…", $agente.instalar, mono: true)
+                    linha(t("Argumentos de login (opcional)"), "auth login", $agente.login, mono: true, ajuda: t("O que vem depois do comando para iniciar sessão. Vazio: o agente abre e a sessão inicia-se lá dentro."))
+                }.padding(.leading, 2).padding(.trailing, 18)
+            }
+            if let e = erro { Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button(t("Cancelar")) { fechar() }.buttonStyle(EstiloBotao()).keyboardShortcut(.cancelAction)
+                Button(t("Guardar")) { guardar() }.buttonStyle(EstiloBotao(tipo: .primario(.accentColor))).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 520, height: 640)
+        .onAppear {
+            pasta = agente.pastaPrincipal.isEmpty ? "" : caminhoBonito(agente.pastaPrincipal)
+            modelos = agente.modelos.joined(separator: ", ")
+        }
+    }
+
+    func linha(_ titulo: String, _ exemplo: String, _ valor: Binding<String>, mono: Bool = false, ajuda: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(titulo).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            TextField(exemplo, text: valor).font(mono ? .body.monospaced() : .body).campo()
+            if let a = ajuda { Text(a).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    func guardar() {
+        var a = agente
+        let limpar = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "|", with: "") }
+        a.id = limpar(a.id).lowercased(); a.nome = limpar(a.nome); a.variavelConta = limpar(a.variavelConta)
+        a.chaveModelo = a.modoModelo.isEmpty ? "" : limpar(a.chaveModelo); a.valorModelo = "%s"
+        a.login = limpar(a.login); a.instalar = limpar(a.instalar)
+        let p = limpar(pasta)
+        a.pastaPrincipal = p.isEmpty ? "" : (p.hasPrefix("~") ? home + p.dropFirst() : p)
+        a.modelos = a.modoModelo.isEmpty ? [] : modelos.split(separator: ",").map { limpar(String($0)) }.filter { !$0.isEmpty }
+        a.exemploModelo = a.modelos.first ?? "model-id"
+        if let e = loja.guardarAgente(a, antigo: antigo) { erro = e } else { fechar() }
     }
 }
 
@@ -900,7 +1148,7 @@ struct PainelMenu: View {
                             EstadoPerfil(perfil: p)
                         }
                         Spacer()
-                        if loja.instalados[p.agente] == true && loja.sessoes[p.id]?.ligada != true { Button(t("Entrar")) { loja.login(p) }.buttonStyle(EstiloBotao(tipo: .primario(Color(hex: p.cor)), pequeno: true)) }
+                        if loja.instalados[p.agente] == true && loja.sessoes[p.id]?.ligada == false { Button(t("Entrar")) { loja.login(p) }.buttonStyle(EstiloBotao(tipo: .primario(Color(hex: p.cor)), pequeno: true)) }
                     }
                 }
             }
@@ -938,7 +1186,7 @@ struct PainelMenu: View {
 
 final class Delegado: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
-        if SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+        if homeTeste == nil, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
 }
@@ -991,4 +1239,26 @@ let traducoes: [String: String] = [
     "Agentes": "Agents", "Cada agente usa os seus próprios modelos e contas.": "Each agent uses its own models and accounts.", "Pastas": "Folders", "Entrar": "Sign in",
     "em": "in", "Abrir AI Folder": "Open AI Folder", "Sair": "Quit",
     "No Gemini CLI, a sessão inicia-se ao abrir; para trocar de conta usa /auth.": "In Gemini CLI you sign in when it opens; use /auth to switch accounts.",
+    "No Muse Code, a sessão inicia-se ao abrir; para trocar de conta usa /login.": "In Muse Code you sign in when it opens; use /login to switch accounts.",
+    "A sessão inicia-se ao abrir o": "You sign in when you open", "Sessão gerida pelo agente": "Session managed by the agent", "uma só conta": "single account",
+    "(ou o comando de um agente, como claude ou codex) e entra o agente certo.": "(or an agent's command, like claude or codex) and the right agent starts.",
+    "O AI Folder não escolhe o modelo do": "AI Folder does not pick the model for", "escolhe-o dentro do agente.": "pick it inside the agent.",
+    "ainda não deixa separar contas por pasta: fica com uma só conta (a de sempre).": "can't keep separate accounts per folder yet: it uses a single account (your usual one).",
+    "Cada agente usa os seus próprios modelos e contas. Qualquer agente de terminal pode entrar aqui.": "Each agent uses its own models and accounts. Any terminal agent can be added here.",
+    "Editar agente": "Edit agent", "Apagar agente": "Delete agent", "Adicionar agente": "Add agent", "Apagar o agente": "Delete agent",
+    "Os perfis e as regras de pasta deste agente saem. As pastas de configuração e o programa não são apagados.": "This agent's profiles and folder rules are removed. Config folders and the program itself are kept.",
+    "Nome": "Name", "Comando": "Command", "O comando que se escreve no terminal. O AI Folder põe um lançador com este nome à frente no PATH.": "The command you type in the terminal. AI Folder puts a launcher with this name first in your PATH.",
+    "Variável da pasta da conta (opcional)": "Account folder variable (optional)",
+    "A variável que o agente lê para saber onde está a configuração. Sem ela, fica com uma só conta.": "The variable the agent reads to find its config folder. Without it, the agent keeps a single account.",
+    "Pasta de configuração de sempre": "Usual config folder", "Não escolher": "Don't pick", "Por variável": "Via variable", "Por opção": "Via option",
+    "Nome da variável": "Variable name", "Opção": "Option", "Modelos sugeridos (separados por vírgulas)": "Suggested models (comma-separated)",
+    "Instalação e sessão": "Install and sign-in", "Página de instalação (opcional)": "Install page (optional)", "Argumentos de login (opcional)": "Login arguments (optional)",
+    "O que vem depois do comando para iniciar sessão. Vazio: o agente abre e a sessão inicia-se lá dentro.": "What follows the command to sign in. Empty: the agent opens and you sign in inside it.",
+    "Cancelar": "Cancel",
+    "O comando tem de ser em minúsculas (letras, números, . _ -) e não pode ser um comando do sistema.": "The command must be lowercase (letters, digits, . _ -) and can't be a system command.",
+    "Já existe um agente com este comando.": "An agent with this command already exists.", "É o nome do atalho; escolhe outro.": "That's your shortcut's name; pick another.",
+    "Falta o nome.": "The name is missing.", "A variável da conta só pode ter letras, números e _.": "The account variable may only have letters, digits and _.",
+    "Com uma variável de conta, indica também a pasta de configuração de sempre.": "With an account variable, also give the usual config folder.",
+    "A variável do modelo só pode ter letras, números e _.": "The model variable may only have letters, digits and _.",
+    "A opção do modelo começa por - (ex.: --model).": "The model option starts with - (e.g. --model).",
 ]

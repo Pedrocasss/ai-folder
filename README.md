@@ -4,7 +4,7 @@
 
 [Português](README.pt.md)
 
-<img src="docs/menu.png" width="360" alt="AI Folder menu bar panel">
+<img src="docs/en/menu.png" width="360" alt="AI Folder menu bar panel">
 
 You have a work account and a personal one. You use Claude Code in one project, Codex in another and Gemini CLI for data stuff. AI Folder is a small native macOS app (menu bar + window) where you map folders to agents, accounts and models. Then, in a terminal, you just type your shortcut (`ai` by default, or `code`, or anything you like) and the folder's agent starts — already signed in with the right account and using the right model.
 
@@ -19,6 +19,14 @@ You have a work account and a personal one. You use Claude Code in one project, 
 - Rules, settings and extensions of the main setup (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`) are shared with new profiles (symlinks); history and sessions stay separate.
 - Folder browser with the agent, profile and model of each folder at a glance.
 - Portuguese or English, following the Mac's language.
+
+## Screenshots
+
+| A folder: agent, account and model | Settings: agents |
+|---|---|
+| <img src="docs/en/pasta.png" alt="Folder rules"> | <img src="docs/en/definicoes.png" alt="Settings with the agents"> |
+
+<img src="docs/en/agente.png" width="420" alt="Add your own agent">
 
 ## How it works
 
@@ -54,6 +62,12 @@ Uninstall: `./uninstall.sh` (keeps profile folders) or `./uninstall.sh --tudo` (
 - Only the terminal (and editors that run these commands from your shell) is affected. Desktop apps and websites keep their own login.
 - Muse Code keeps a single account for now: its docs don't say where the login is stored, so it can't be split per folder yet. Model per folder works.
 - Agents that are not terminal programs (desktop apps, or features inside another agent) can't be launched per folder.
+
+## Development
+
+- `AI_FOLDER_HOME=<folder>` runs the app against another home folder, so tests never touch your real `~/.ai-folder` (it also skips the start-at-login registration).
+- `AI_FOLDER_ECRA=definicoes|novo-agente|pasta:<path>|perfil:<id>` opens the app on that screen.
+- `./scripts/imagens.sh` regenerates the screenshots in `docs/en` and `docs/pt` from made-up demo data, drawn off-screen.
 
 ## License
 

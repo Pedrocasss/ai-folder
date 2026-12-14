@@ -4,7 +4,7 @@
 
 [English](README.md)
 
-<img src="docs/menu.png" width="360" alt="Painel do AI Folder na barra de menu">
+<img src="docs/pt/menu.png" width="360" alt="Painel do AI Folder na barra de menu">
 
 Tens uma conta do trabalho e uma pessoal. Usas o Claude Code num projeto, o Codex noutro e o Gemini CLI para dados. O AI Folder é uma pequena app nativa de macOS (barra de menu + janela) onde associas pastas a agentes, contas e modelos. Depois, no terminal, escreves o teu atalho (`ai` por omissão, ou `code`, ou o que quiseres) e abre o agente da pasta — já com a conta certa e o modelo certo.
 
@@ -19,6 +19,14 @@ Tens uma conta do trabalho e uma pessoal. Usas o Claude Code num projeto, o Code
 - As regras, definições e extensões da configuração principal (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`) são partilhadas com os perfis novos (ligações simbólicas); o histórico e as sessões ficam separados.
 - Navegador de pastas com o agente, o perfil e o modelo de cada pasta à vista.
 - Em português ou inglês, conforme a língua do Mac.
+
+## Imagens
+
+| Uma pasta: agente, conta e modelo | Definições: agentes |
+|---|---|
+| <img src="docs/pt/pasta.png" alt="Regras de uma pasta"> | <img src="docs/pt/definicoes.png" alt="Definições com os agentes"> |
+
+<img src="docs/pt/agente.png" width="420" alt="Acrescentar o teu agente">
 
 ## Como funciona
 
@@ -54,6 +62,12 @@ Desinstalar: `./uninstall.sh` (mantém as pastas dos perfis) ou `./uninstall.sh 
 - Só muda o terminal (e os editores que correm estes comandos a partir da tua shell). As apps de desktop e os sites têm o seu próprio login.
 - O Muse Code fica com uma só conta, por agora: a documentação dele não diz onde guarda o login, por isso ainda não se separa por pasta. O modelo por pasta funciona.
 - Os agentes que não são programas de terminal (apps de desktop, ou funções dentro de outro agente) não se abrem por pasta.
+
+## Desenvolvimento
+
+- `AI_FOLDER_HOME=<pasta>` corre a app com outra pasta pessoal, para os testes nunca tocarem na tua `~/.ai-folder` (e não regista o arranque automático).
+- `AI_FOLDER_ECRA=definicoes|novo-agente|pasta:<caminho>|perfil:<id>` abre a app nesse ecrã.
+- `./scripts/imagens.sh` volta a gerar as imagens de `docs/en` e `docs/pt` com dados inventados, desenhadas fora do ecrã.
 
 ## Licença
 

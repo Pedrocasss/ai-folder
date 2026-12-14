@@ -20,6 +20,12 @@ Tens uma conta do trabalho e uma pessoal. Usas o Claude Code num projeto, o Code
 - Navegador de pastas com o agente, o perfil e o modelo de cada pasta à vista.
 - Em português ou inglês, conforme a língua do Mac.
 
+## No telemóvel
+
+Todas as contas e todos os agentes, num só painel no telemóvel. **No telemóvel** (numa pasta, ou num agente de uma pasta) abre esse agente numa sessão `tmux` em segundo plano, com a conta e o modelo da pasta. Um painel como o [Collie](https://github.com/AltanS/collie) mostra essas sessões pela tua rede privada [Tailscale](https://tailscale.com): lês, respondes e aprovas a partir do telemóvel. Em **Definições → Telemóvel** vês se o tmux, o Collie e o Tailscale estão prontos, e a barra de menu mostra as sessões abertas, cada uma com um botão para parar.
+
+O AI Folder nunca lê nem passa logins ou tokens: os CLIs oficiais correm sem alterações no Mac e o telemóvel só vê o terminal deles. Instalação e desenho: [docs/remote](docs/remote/README.md).
+
 ## Imagens
 
 | Uma pasta: agente, conta e modelo | Definições: agentes |

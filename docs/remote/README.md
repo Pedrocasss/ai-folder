@@ -53,4 +53,15 @@ Detalhe: [`pesquisa/collie.md`](pesquisa/collie.md), [`pesquisa/claude-remote.md
 
 ## Estado
 
-- 14/12/2026: pesquisa feita (4 análises), guia escrito e refutado nas fontes primárias (Collie 1.32.4). Próximo passo: Fase 0.
+- 14/12/2026: pesquisa feita (4 análises), guia escrito e refutado nas fontes primárias (Collie 1.32.4).
+- 14/12/2026, Fase 0: Collie 1.32.4 a correr num Mac com tmux (sem Herdr) e duas contas Claude em simultâneo, num telemóvel Android emparelhado. Notas de instalação abaixo.
+- 14/12/2026, Fase 1 feita: «No telemóvel» por pasta e por agente, cartão Telemóvel nas Definições, sessões na barra de menu.
+
+## Instalação (Fase 0, notas práticas)
+
+1. `brew install tmux`; Tailscale (app; o pacote pede a password de administrador num instalador gráfico), sessão iniciada no Mac e no telemóvel com a mesma conta.
+2. **Antes** de ligar o HTTPS na consola (DNS → HTTPS Certificates), mudar o nome da máquina para algo neutro (`tailscale set --hostname=mac`): o nome de cada máquina com certificado fica num registo público e não sai de lá.
+3. Collie: `curl -fsSL https://colliepwa.dev/install.sh | sh` (não usa `sudo`, verifica o sha256). Telemetria: `[bridge]` / `telemetry = false` em `~/.collie/config.toml`.
+4. `collie hooks install claude` (escreve hooks no `settings.json` da pasta do Claude; nos perfis do AI Folder o `settings.json` é uma ligação para o principal, por isso basta uma vez).
+5. `COLLIE_MUX=tmux collie start`. Se `~/Library/LaunchAgents` pertencer ao `root` (alguns instaladores deixam-no assim), o Collie não consegue registar o serviço: `sudo chown "$USER" ~/Library/LaunchAgents`, ou arrancar sem launchd com `COLLIE_SUPERVISOR=unsupervised collie start` (não sobrevive a um reinício).
+6. Telemóvel: abrir o endereço `https://<máquina>.<tailnet>.ts.net`, pôr no ecrã principal, emparelhar com o código de `collie pair`. Notificações: `collie push keys`, reiniciar o Collie e ativá-las nas definições do Collie no telemóvel.

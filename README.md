@@ -1,6 +1,6 @@
 # AI Folder
 
-**Each folder opens the right AI coding agent — Claude Code, Codex or Gemini CLI — with the right account and the right model.**
+**Each folder opens the right AI coding agent — Claude Code, Codex, Gemini CLI, Grok Build, Muse Code or any terminal agent you add — with the right account and the right model.**
 
 [Português](README.pt.md)
 
@@ -10,30 +10,34 @@ You have a work account and a personal one. You use Claude Code in one project, 
 
 ## Features
 
-- **Agents**: Claude Code, Codex (OpenAI) and Gemini CLI — each one with its own accounts and its own models.
+- **Agents**: Claude Code, Codex (OpenAI), Gemini CLI, Grok Build (xAI) and Muse Code (Meta) — each one with its own accounts and its own models.
+- **Add your own agent** in **Settings → Agents**: its command, the variable that points to its config folder (for separate accounts) and how it takes a model (a variable or an option such as `--model`). No code needed.
 - **Profiles (accounts)** per agent. Each profile keeps its own config folder and session, so a work and a personal account never mix.
 - **Per folder**: which agent the shortcut opens, and for each agent which profile and which model. Subfolders inherit; a subfolder can override only the model.
-- **Your own shortcut**: pick a command name (`ai`, `code`, …) that opens the folder's agent. `claude`, `codex` and `gemini` also pick the folder's profile and model.
+- **Your own shortcut**: pick a command name (`ai`, `code`, …) that opens the folder's agent. Each agent's own command (`claude`, `codex`, `grok`, …) also picks the folder's profile and model.
 - **Login per profile in its own browser** (Chrome for one, Safari for another, or just copy the link) so you never sign in with the wrong account.
-- Rules, settings and extensions of the main setup (`~/.claude`, `~/.codex`, `~/.gemini`) are shared with new profiles (symlinks); history and sessions stay separate.
+- Rules, settings and extensions of the main setup (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.grok`) are shared with new profiles (symlinks); history and sessions stay separate.
 - Folder browser with the agent, profile and model of each folder at a glance.
 - Portuguese or English, following the Mac's language.
 
 ## How it works
 
-The installer puts small launchers first in your `PATH` (`~/.ai-folder/bin`): `claude`, `codex`, `gemini` and your shortcut. Each one finds the most specific folder rule for the current directory and sets, only for that run:
+The installer puts small launchers first in your `PATH` (`~/.ai-folder/bin`): one per agent (`claude`, `codex`, `gemini`, `grok`, `muse` and the ones you add) and your shortcut. Each one finds the most specific folder rule for the current directory and sets, only for that run:
 
 | Agent | Account (profile) | Model |
 |---|---|---|
 | Claude Code | `CLAUDE_CONFIG_DIR` | `ANTHROPIC_MODEL` |
 | Codex | `CODEX_HOME` | `-c model="…"` (unless you pass `-m`) |
 | Gemini CLI | `GEMINI_CLI_HOME` | `GEMINI_MODEL` |
+| Grok Build | `GROK_HOME` | `GROK_DEFAULT_MODEL` |
+| Muse Code | — (single account for now) | `--model …` (unless you pass one) |
+| Your agent | the variable you choose | a variable or an option you choose |
 
 The main profile of each agent uses its usual folder (nothing is set). Then it runs the real CLI with your arguments. Variables you set yourself win; `AI_FOLDER_OFF=1` skips everything.
 
 ## Install
 
-Requirements: macOS 14+, Xcode Command Line Tools (`xcode-select --install`) and at least one of [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://developers.openai.com/codex/cli) or [Gemini CLI](https://geminicli.com).
+Requirements: macOS 14+, Xcode Command Line Tools (`xcode-select --install`) and at least one terminal agent, such as [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://developers.openai.com/codex/cli), [Gemini CLI](https://geminicli.com), [Grok Build](https://docs.x.ai/build/overview) or [Muse Code](https://dev.meta.ai/docs/muse-code/).
 
 ```sh
 git clone https://github.com/Pedrocasss/ai-folder.git
@@ -48,7 +52,8 @@ Uninstall: `./uninstall.sh` (keeps profile folders) or `./uninstall.sh --tudo` (
 ## Notes
 
 - Only the terminal (and editors that run these commands from your shell) is affected. Desktop apps and websites keep their own login.
-- Grok Build support may come later.
+- Muse Code keeps a single account for now: its docs don't say where the login is stored, so it can't be split per folder yet. Model per folder works.
+- Agents that are not terminal programs (desktop apps, or features inside another agent) can't be launched per folder.
 
 ## License
 

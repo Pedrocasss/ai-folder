@@ -1,10 +1,19 @@
 #!/bin/sh
-# AI Folder — abre o agente de IA (Claude Code, Codex, Gemini CLI) com o perfil e o modelo da pasta atual.
-#   ai-folder-run <claude|codex|gemini> [args…]   → esse agente
-#   ai-folder-run --agente [args…]                → o agente definido para a pasta (é o que o atalho, ex. `ai`, chama)
-# Lê ~/.ai-folder/{profiles,folders,agents,defaults}, escritos pela app. Para passar ao lado: AI_FOLDER_OFF=1.
+# AI Folder — abre o agente de IA (Claude Code, Codex, Gemini CLI, Grok Build, Muse Code ou um agente adicionado na app)
+# com o perfil e o modelo da pasta atual.
+#   ai-folder-run <agente> [args…]   → esse agente
+#   ai-folder-run --agente [args…]   → o agente definido para a pasta (é o que o atalho, ex. `ai`, chama)
+# Lê ~/.ai-folder/{agentdefs,profiles,folders,agents,defaults}, escritos pela app. Para passar ao lado: AI_FOLDER_OFF=1.
 DIR="$HOME/.ai-folder"
 here="$(pwd -P)"
+
+# Agentes: id|variável da conta|pasta principal|modo do modelo (env, flag ou vazio)|variável ou opção|valor (%s = modelo)
+# A app escreve ~/.ai-folder/agentdefs; isto é o que vale enquanto ela não o escreve.
+AGENTES_BASE="claude|CLAUDE_CONFIG_DIR|$HOME/.claude|env|ANTHROPIC_MODEL|%s
+codex|CODEX_HOME|$HOME/.codex|flag|-c|model=\"%s\"
+gemini|GEMINI_CLI_HOME|$HOME|env|GEMINI_MODEL|%s
+grok|GROK_HOME|$HOME/.grok|env|GROK_DEFAULT_MODEL|%s
+muse|||flag|--model|%s"
 
 # o mais específico de um ficheiro «pasta|…» para a pasta atual (imprime a linha)
 mais_especifico() {  # $1 ficheiro, $2 filtro do 2.º campo (opcional)
@@ -14,13 +23,20 @@ mais_especifico() {  # $1 ficheiro, $2 filtro do 2.º campo (opcional)
     END { if (m) print l }' "$1"
 }
 
-tool="$1"; shift
+tool="$1"; [ $# -gt 0 ] && shift
 if [ "$tool" = "--agente" ]; then
   tool="$(mais_especifico "$DIR/agents" | cut -d'|' -f2)"
   [ -z "$tool" ] && tool="$(grep '^agente|' "$DIR/defaults" 2>/dev/null | cut -d'|' -f2)"
   [ -z "$tool" ] && tool=claude
 fi
-case "$tool" in claude|codex|gemini) ;; *) echo "AI Folder: agente desconhecido «$tool»" >&2; exit 2 ;; esac
+case "$tool" in ""|*[!a-z0-9._-]*) echo "AI Folder: agente inválido «${tool}»" >&2; exit 2 ;; esac
+linha_de() { awk -F'|' -v t="$tool" '$1 == t { print; exit }'; }
+def=""; [ -f "$DIR/agentdefs" ] && def="$(linha_de < "$DIR/agentdefs")"
+[ -z "$def" ] && def="$(printf '%s\n' "$AGENTES_BASE" | linha_de)"
+[ -z "$def" ] && { echo "AI Folder: agente desconhecido «${tool}»" >&2; exit 2; }
+IFS='|' read -r _ conta_var principal modo chave valor <<EOF
+$def
+EOF
 
 # binário verdadeiro: o primeiro do PATH fora de ~/.ai-folder/bin
 real=""; IFS_OLD="$IFS"; IFS=:
@@ -30,7 +46,7 @@ for d in $PATH; do
 done
 IFS="$IFS_OLD"
 [ -z "$real" ] && [ "$tool" = claude ] && [ -x "$HOME/.local/bin/claude" ] && real="$HOME/.local/bin/claude"
-if [ -z "$real" ]; then echo "AI Folder: o $tool não está instalado (ou não está no PATH)." >&2; exit 127; fi
+if [ -z "$real" ]; then echo "AI Folder: o ${tool} não está instalado (ou não está no PATH)." >&2; exit 127; fi
 [ -n "$AI_FOLDER_OFF" ] && exec "$real" "$@"
 
 # perfil: regra mais específica desta ferramenta, senão o perfil por omissão; modelo: regra mais específica não acima da do perfil
@@ -49,17 +65,32 @@ cfg="$(printf '%s' "$line" | cut -d'|' -f3)"
 model="${fmodel:-$(printf '%s' "$line" | cut -d'|' -f4)}"
 export AI_FOLDER_PROFILE="$prof"
 
-case "$tool" in
-  claude)
-    [ -z "$CLAUDE_CONFIG_DIR" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME/.claude" ] && export CLAUDE_CONFIG_DIR="$cfg"
-    [ -n "$model" ] && [ -z "$ANTHROPIC_MODEL" ] && export ANTHROPIC_MODEL="$model" ;;
-  codex)
-    [ -z "$CODEX_HOME" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME/.codex" ] && export CODEX_HOME="$cfg"
-    if [ -n "$model" ]; then
-      case " $* " in *" -m "*|*" --model"*|*"model="*) ;; *) set -- -c "model=\"$model\"" "$@" ;; esac
-    fi ;;
-  gemini)
-    [ -z "$GEMINI_CLI_HOME" ] && [ -n "$cfg" ] && [ "$cfg" != "$HOME" ] && export GEMINI_CLI_HOME="$cfg"
-    [ -n "$model" ] && [ -z "$GEMINI_MODEL" ] && export GEMINI_MODEL="$model" ;;
-esac
+# conta: a pasta do perfil, se não for a principal e a variável ainda não estiver definida
+nome_ok() { case "$1" in ""|[0-9]*|*[!A-Za-z0-9_]*) return 1 ;; esac; return 0; }
+if nome_ok "$conta_var" && [ -n "$cfg" ] && [ "$cfg" != "$principal" ]; then
+  eval "atual=\"\${$conta_var:-}\""
+  [ -z "$atual" ] && export "$conta_var=$cfg"
+fi
+
+# modelo: numa variável (se ainda não estiver definida) ou numa opção do comando (se não vier já um modelo nos argumentos)
+if [ -n "$model" ]; then
+  case "$valor" in *%s*) v="${valor%%\%s*}$model${valor#*\%s}" ;; *) v="$model" ;; esac
+  case "$modo" in
+    env)
+      if nome_ok "$chave"; then
+        eval "atual=\"\${$chave:-}\""
+        [ -z "$atual" ] && export "$chave=$v"
+      fi ;;
+    flag)
+      tem=""
+      for a in "$@"; do
+        if [ "$valor" = "%s" ]; then   # opção própria do modelo (ex.: --model): só ela conta
+          case "$a" in "$chave"|"$chave"=*) tem=1 ;; esac
+        else                           # opção genérica (ex.: codex -c model=…): o -m e o model= também contam
+          case "$a" in -m|--model|--model=*|*model=*) tem=1 ;; esac
+        fi
+      done
+      [ -z "$tem" ] && [ -n "$chave" ] && set -- "$chave" "$v" "$@" ;;
+  esac
+fi
 exec "$real" "$@"

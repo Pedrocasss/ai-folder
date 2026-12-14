@@ -20,6 +20,12 @@ You have a work account and a personal one. You use Claude Code in one project, 
 - Folder browser with the agent, profile and model of each folder at a glance.
 - Portuguese or English, following the Mac's language.
 
+## On your phone
+
+Every account and agent, in one dashboard on your phone. **On phone** (on a folder, or on one agent of a folder) opens that agent in a background `tmux` session, with the folder's account and model. A phone dashboard such as [Collie](https://github.com/AltanS/collie) shows those sessions over your private [Tailscale](https://tailscale.com) network: read, reply and approve from the phone. **Settings → Phone** shows whether tmux, Collie and Tailscale are ready, and the menu bar lists the open sessions, each with a stop button.
+
+AI Folder never reads or passes on any login or token: the official CLIs run unmodified on your Mac, and the phone only sees their terminal. Setup and design: [docs/remote](docs/remote/README.md).
+
 ## Screenshots
 
 | A folder: agent, account and model | Settings: agents |
